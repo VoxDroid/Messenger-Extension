@@ -629,10 +629,13 @@
   }
 
   /* The same four looks as page.css applies on messenger.com. */
+  .avatar.glass :global(.photo) {
+    filter: blur(12px) saturate(1.4) brightness(0.8);
+    transform: scale(1.3);
+  }
+
   .avatar.glass .initials {
-    background: rgb(255 255 255 / 0.14);
-    -webkit-backdrop-filter: blur(16px) saturate(1.4) brightness(0.8);
-    backdrop-filter: blur(16px) saturate(1.4) brightness(0.8);
+    background: rgb(255 255 255 / 0.12);
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
     color: #fff;
     text-shadow: 0 1px 2px rgb(0 0 0 / 0.3);

@@ -166,8 +166,6 @@ html[data-mce-collapsed] [data-mce-item][data-mce-unread] [data-mce-avatar-col]:
   transition:
     opacity 0.34s var(--mce-smooth),
     visibility 0s linear 0.34s,
-    backdrop-filter 0.6s var(--mce-smooth),
-    -webkit-backdrop-filter 0.6s var(--mce-smooth),
     background-color 0.3s var(--mce-smooth),
     color 0.3s var(--mce-smooth);
 }
@@ -188,19 +186,31 @@ html[data-mce-privacy]:not([data-mce-initials-style='glass']) [data-mce-avatar] 
   transition: visibility 0s linear 0.34s;
 }
 
-/* Glass: frosted glass over the photo; only its colors show through. The frost thickens as it fades in. */
+/*
+ * Glass: the photo itself is blurred, so only its colors show through, under a
+ * light tint. Blurring the photo (filter) instead of what lies behind the badge
+ * (backdrop-filter) keeps it cheap: no extra layer per chat. The photo is scaled
+ * a little so the blur's soft edge falls outside its circle.
+ */
 html[data-mce-initials-style='glass'] [data-mce-initials] {
-  background-color: rgb(255 255 255 / 0.14);
-  -webkit-backdrop-filter: blur(0px) saturate(1) brightness(1);
-  backdrop-filter: blur(0px) saturate(1) brightness(1);
+  background-color: rgb(255 255 255 / 0.12);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
   color: #fff;
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
 }
 
-html[data-mce-privacy][data-mce-initials-style='glass'] [data-mce-initials] {
-  -webkit-backdrop-filter: blur(16px) saturate(1.4) brightness(0.8);
-  backdrop-filter: blur(16px) saturate(1.4) brightness(0.8);
+html[data-mce-initials-style='glass'] [data-mce-avatar] :is(img, image) {
+  transition:
+    filter 0.5s var(--mce-smooth),
+    transform 0.5s var(--mce-smooth);
+}
+
+html[data-mce-privacy][data-mce-initials-style='glass'] [data-mce-avatar] :is(img, image) {
+  filter: blur(12px) saturate(1.4) brightness(0.8);
+}
+
+html[data-mce-privacy][data-mce-initials-style='glass'] [data-mce-avatar] img {
+  transform: scale(1.3);
 }
 
 /* Grey: like Messenger's default profile picture, in either theme. */

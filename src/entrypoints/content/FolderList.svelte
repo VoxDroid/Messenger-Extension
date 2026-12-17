@@ -306,9 +306,7 @@
     user-select: none;
     transition:
       opacity 0.34s var(--mce-smooth),
-      visibility 0s linear 0.34s,
-      backdrop-filter 0.6s var(--mce-smooth),
-      -webkit-backdrop-filter 0.6s var(--mce-smooth);
+      visibility 0s linear 0.34s;
   }
 
   .initials.shown {
@@ -325,17 +323,20 @@
   }
 
   .initials.glass {
-    background-color: rgb(255 255 255 / 0.14);
-    -webkit-backdrop-filter: blur(0px) saturate(1) brightness(1);
-    backdrop-filter: blur(0px) saturate(1) brightness(1);
+    background-color: rgb(255 255 255 / 0.12);
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
     color: #fff;
     text-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
   }
 
-  .initials.glass.shown {
-    -webkit-backdrop-filter: blur(16px) saturate(1.4) brightness(0.8);
-    backdrop-filter: blur(16px) saturate(1.4) brightness(0.8);
+  /* Glass blurs the photo itself (cheaper than a backdrop blur), clipped to its circle. */
+  .photo {
+    transition: filter 0.5s var(--mce-smooth);
+  }
+
+  .avatar:has(.initials.glass.shown) .photo {
+    filter: blur(12px) saturate(1.4) brightness(0.8);
+    clip-path: circle(50%);
   }
 
   .initials.neutral {
@@ -456,6 +457,7 @@
   @media (prefers-reduced-motion: reduce) {
     .row,
     .initials,
+    .photo,
     .blur {
       transition: none;
     }

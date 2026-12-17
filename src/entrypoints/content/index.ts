@@ -267,13 +267,18 @@ export default defineContentScript({
         name(privacyButton?.firstElementChild, 'mce-btn-0', 'mce-btn');
         name(collapseButton?.firstElementChild, 'mce-btn-1', 'mce-btn');
         folding.forEach((el, i) => name(el, `mce-fold-${i}`, 'mce-fold'));
-        if (!ui.folderView) {
-          const view = last.nav.getBoundingClientRect();
+        if (!ui.folderView && last.rows.length) {
+          // A named element is drawn above the page without its ancestors' clipping, so only
+          // photos wholly inside the list's scroll area may glide; the rest move with the list.
+          const nav = last.nav;
+          const list = nav.getBoundingClientRect();
           let i = 0;
           for (const row of last.rows) {
             const avatar = row.link.querySelector(`[${A.avatar}]`);
             const r = avatar?.getBoundingClientRect();
-            if (!r || r.bottom < view.top || r.top > Math.min(view.bottom, innerHeight)) continue;
+            if (!avatar || !r || !r.width || r.bottom < list.top || r.top > list.bottom) continue;
+            const view = visibleArea(avatar, nav);
+            if (r.top < view.top || r.bottom > view.bottom || r.left < view.left || r.right > view.right) continue;
             name(avatar, `mce-av-${i++}`, 'mce-glide');
             if (i >= 24) break;
           }
@@ -293,6 +298,26 @@ export default defineContentScript({
         }
         root.removeAttribute(VIEW_TRANSITION);
       }
+    }
+
+    /** The part of the viewport where `el` can show: its clipping ancestors up to `stop`, intersected. */
+    function visibleArea(el: Element, stop: Element) {
+      let top = 0;
+      let left = 0;
+      let bottom = innerHeight;
+      let right = innerWidth;
+      for (let n = el.parentElement; n; n = n.parentElement) {
+        const style = getComputedStyle(n);
+        if (style.overflowX !== 'visible' || style.overflowY !== 'visible') {
+          const r = n.getBoundingClientRect();
+          top = Math.max(top, r.top);
+          left = Math.max(left, r.left);
+          bottom = Math.min(bottom, r.bottom);
+          right = Math.min(right, r.right);
+        }
+        if (n === stop) break;
+      }
+      return { top, left, bottom, right };
     }
 
     /** Fold Messenger's header buttons into the collapse button, or unfold them out of it. */
