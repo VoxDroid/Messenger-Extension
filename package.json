@@ -1,8 +1,8 @@
 {
   "name": "messenger-extension",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
-  "description": "Collapse the Messenger chat list into an icon dock, hide chat photos for privacy, and sort chats into folders.",
+  "description": "Collapse the Messenger chat list into a dock of chat photos, hide photos behind initials, read last messages on hover and sort chats into folders.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -25,13 +25,16 @@
     "zip:firefox": "wxt zip -b firefox",
     "zip:edge": "wxt zip -b edge",
     "zip:all": "wxt zip && wxt zip -b firefox && wxt zip -b edge",
-    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "check": "svelte-check --tsconfig ./tsconfig.json --threshold warning",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "icons": "node scripts/render-icons.mjs",
     "postinstall": "wxt prepare"
   },
   "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tsconfig/svelte": "^5.0.8",
+    "@vitest/coverage-v8": "5.1.2",
     "@wxt-dev/module-svelte": "^2.0.4",
     "happy-dom": "^21.0.4",
     "svelte": "^5.53.7",

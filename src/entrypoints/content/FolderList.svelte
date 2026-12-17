@@ -10,6 +10,7 @@
 -->
 <script lang="ts">
   import { flip } from 'svelte/animate';
+  import { SvelteSet } from 'svelte/reactivity';
   import { ms, smooth, spring } from '@/lib/motion';
   import { sortByOrder } from '@/lib/order';
   import { initials } from '@/lib/text';
@@ -23,23 +24,24 @@
 
   const members = $derived.by((): RowInfo[] => {
     if (!folder) return [];
-    return sortByOrder(folder.threadIds, ui.order).map(
-      (id) =>
-        ui.seen[id] ?? {
-          threadId: id,
-          name: ui.threadNames[id] || 'Chat',
-          unread: false,
-          text: '',
-          time: '',
-          ago: '',
-          photos: [],
-          path: `/t/${id}/`,
-        },
-    );
+    return sortByOrder(folder.threadIds, ui.order).map((id) => {
+      const seen = Object.hasOwn(ui.seen, id) ? ui.seen[id] : undefined;
+      if (seen) return seen;
+      return {
+        threadId: id,
+        name: (Object.hasOwn(ui.threadNames, id) && ui.threadNames[id]) || 'Chat',
+        unread: false,
+        text: '',
+        time: '',
+        ago: '',
+        photos: [],
+        path: `/t/${id}/`,
+      };
+    });
   });
 
   /** Photo URLs that failed to load (Messenger's photo links expire); those chats show initials. */
-  let broken = $state<Record<string, true>>({});
+  const broken = new SvelteSet<string>();
 
   let panelEl = $state<HTMLElement>();
 
@@ -69,7 +71,7 @@
   }
 
   function photosOf(m: RowInfo) {
-    return m.photos.filter((src) => !broken[src]);
+    return m.photos.filter((src) => !broken.has(src));
   }
 
   function onClick(e: MouseEvent, m: RowInfo) {
@@ -98,7 +100,7 @@
     const row = e.currentTarget as HTMLElement;
     hoverEnter(m.threadId, () => {
       if (!row.isConnected || !panelEl) return null;
-      const live = ui.seen[m.threadId] ?? m;
+      const live = (Object.hasOwn(ui.seen, m.threadId) ? ui.seen[m.threadId] : undefined) ?? m;
       return {
         threadId: m.threadId,
         name: live.name,
@@ -158,7 +160,7 @@
                 referrerpolicy="origin-when-cross-origin"
                 decoding="async"
                 draggable="false"
-                onerror={() => (broken = { ...broken, [src]: true })}
+                onerror={() => broken.add(src)}
               />
             {/each}
             <span
@@ -167,7 +169,7 @@
               class:solid={!glass}
               aria-hidden="true">{initials(m.name)}</span
             >
-            {#if collapsed && m.unread}<span class="badge-dot" transition:pop></span>{/if}
+            {#if collapsed && m.unread}<span class="badge-dot" transition:pop aria-hidden="true"></span>{/if}
           </span>
           {#if !collapsed}
             <span class="text">
@@ -175,11 +177,11 @@
               {#if m.text || m.ago}
                 <span class="line" class:blur={s.blurPreviews}>
                   <span class="msg">{m.text}</span>
-                  {#if m.ago}<span class="ago" aria-label={m.time}>&nbsp;· {m.ago}</span>{/if}
+                  {#if m.ago}<span class="ago" title={m.time || undefined}>&nbsp;· {m.ago}</span>{/if}
                 </span>
               {/if}
             </span>
-            {#if m.unread}<span class="dot" transition:pop aria-label="Unread"></span>{/if}
+            {#if m.unread}<span class="dot" transition:pop role="img" aria-label="Unread"></span>{/if}
           {/if}
         </a>
       </div>

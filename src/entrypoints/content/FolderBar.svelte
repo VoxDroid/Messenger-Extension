@@ -9,11 +9,12 @@
   The selected tab is marked by one pill that slides between tabs.
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { flip } from 'svelte/animate';
   import { scale } from 'svelte/transition';
   import { ms, spring } from '@/lib/motion';
   import { deleteFolder, moveFolder, recolorFolder, renameFolder, MAX_FOLDER_NAME, type Folder } from '@/lib/folders';
-  import { activeFolderItem, updateFolders, updateSettings } from '@/lib/storage';
+  import { activeFolderItem, pruneThreadNames, updateFolders, updateSettings } from '@/lib/storage';
   import { initials, PALETTE, threadIdFromHref } from '@/lib/text';
   import { addToFolder, createFolderWith, hidePopover, nameOf, placePopover, toggleInFolder } from './actions';
   import FolderList from './FolderList.svelte';
@@ -39,6 +40,7 @@
   let dropTarget = $state<string | null>(null);
   let folderMenu = $state<{ id: string; x: number; y: number } | null>(null);
   let pickerDraft = $state('');
+  let submittingPicker = $state(false);
 
   let pickerEl = $state<HTMLElement>();
   let folderMenuEl = $state<HTMLElement>();
@@ -54,6 +56,28 @@
 
   const menuFolder = $derived(menuId ? ui.folders.find((f) => f.id === menuId) : undefined);
 
+  // Reset inline editing and open popovers when their containers are hidden or removed.
+  $effect(() => {
+    if (collapsed) {
+      creating = false;
+      createFor = null;
+      editingId = null;
+    }
+  });
+
+  $effect(() => {
+    if (!ui.settings.showFolders) {
+      if (ui.picker) ui.picker = null;
+      if (folderMenu) folderMenu = null;
+    }
+  });
+
+  $effect(() => {
+    if (folderMenu && !ui.folders.some((f) => f.id === folderMenu!.id)) {
+      folderMenu = null;
+    }
+  });
+
   // ---------- the sliding pill under the selected tab ----------
 
   let pill = $state<{ x: number; y: number; w: number; h: number; moving: boolean } | null>(null);
@@ -65,7 +89,7 @@
       return;
     }
     const next = { x: tab.offsetLeft, y: tab.offsetTop, w: tab.offsetWidth, h: tab.offsetHeight };
-    const p = pill;
+    const p = untrack(() => pill);
     if (p && p.x === next.x && p.y === next.y && p.w === next.w && p.h === next.h) return;
     // The first placement and layout switches (dock and bar) jump; selecting another tab slides.
     pill = { ...next, moving: !!p && p.h === next.h };
@@ -99,15 +123,18 @@
 
   async function submitCreate() {
     if (!creating) return;
+    const name = draft;
+    const target = createFor;
     creating = false;
-    if (draft.trim()) await createFolderWith(draft, createFor);
     createFor = null;
+    if (name.trim()) await createFolderWith(name, target);
   }
 
   async function submitRename() {
     const id = editingId;
+    const name = editDraft;
     editingId = null;
-    if (id && editDraft.trim()) await updateFolders((f) => renameFolder(f, id, editDraft));
+    if (id && name.trim()) await updateFolders((f) => renameFolder(f, id, name));
   }
 
   async function startRename(folder: Folder) {
@@ -117,6 +144,14 @@
     if (collapsed) await updateSettings({ collapsed: false });
     editDraft = folder.name;
     editingId = folder.id;
+  }
+
+  async function removeFolder(folder: Folder) {
+    folderMenu = null;
+    if (!confirm(`Delete the folder “${folder.name}”? The chats stay in Messenger.`)) return;
+    const next = await updateFolders((list) => deleteFolder(list, folder.id));
+    if (ui.activeFolder === folder.id) await activeFolderItem.setValue(null);
+    await pruneThreadNames(next);
   }
 
   function focusOnMount(node: HTMLInputElement) {
@@ -131,6 +166,12 @@
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
     dropTarget = target;
+  }
+
+  function onDragLeave(e: DragEvent) {
+    if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) {
+      dropTarget = null;
+    }
   }
 
   async function onDrop(e: DragEvent, target: string) {
@@ -227,7 +268,8 @@
             bind:value={editDraft}
             use:focusOnMount
             onkeydown={(e) => {
-              if (e.key === 'Enter') submitRename();
+              if (e.isComposing) return;
+              if (e.key === 'Enter') void submitRename();
               if (e.key === 'Escape') editingId = null;
             }}
             onblur={submitRename}
@@ -245,7 +287,7 @@
             onclick={() => select(folder.id)}
             oncontextmenu={(e) => openFolderMenu(e, folder)}
             ondragover={(e) => onDragOver(e, folder.id)}
-            ondragleave={() => (dropTarget = null)}
+            ondragleave={onDragLeave}
             ondrop={(e) => onDrop(e, folder.id)}
           >
             {#if collapsed}
@@ -273,8 +315,12 @@
           bind:value={draft}
           use:focusOnMount
           onkeydown={(e) => {
-            if (e.key === 'Enter') submitCreate();
-            if (e.key === 'Escape') creating = false;
+            if (e.isComposing) return;
+            if (e.key === 'Enter') void submitCreate();
+            if (e.key === 'Escape') {
+              creating = false;
+              createFor = null;
+            }
           }}
           onblur={submitCreate}
           aria-label="New folder name"
@@ -287,7 +333,7 @@
           aria-label="New folder"
           onclick={() => startCreate()}
           ondragover={(e) => onDragOver(e, 'new')}
-          ondragleave={() => (dropTarget = null)}
+          ondragleave={onDragLeave}
           ondrop={(e) => onDrop(e, 'new')}
         >
           <svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M10 3.5a.75.75 0 0 1 .75.75v5h5a.75.75 0 0 1 0 1.5h-5v5a.75.75 0 0 1-1.5 0v-5h-5a.75.75 0 0 1 0-1.5h5v-5A.75.75 0 0 1 10 3.5" /></svg>
@@ -307,7 +353,7 @@
     {#each ui.folders as folder (folder.id)}
       {@const inFolder = folder.threadIds.includes(threadId)}
       <button class="item" role="menuitemcheckbox" aria-checked={inFolder} onclick={() => toggleInFolder(folder.id, threadId)}>
-        <span class="item-badge" style:background={folder.color} aria-hidden="true">{initials(folder.name, 1)}</span>
+        <span class="item-badge" style:background-color={folder.color} aria-hidden="true">{initials(folder.name, 1)}</span>
         <span class="grow">{folder.name}</span>
         {#if inFolder}
           <svg class="check" viewBox="0 0 20 20" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M16.03 5.47a.75.75 0 0 1 0 1.06l-7.5 7.5a.75.75 0 0 1-1.06 0l-3.5-3.5a.75.75 0 1 1 1.06-1.06l2.97 2.97 6.97-6.97a.75.75 0 0 1 1.06 0" /></svg>
@@ -319,12 +365,20 @@
       class:solo={!ui.folders.length}
       onsubmit={async (e) => {
         e.preventDefault();
-        if (pickerDraft.trim()) await createFolderWith(pickerDraft, threadId);
+        if (submittingPicker) return;
+        const name = pickerDraft.trim();
+        if (!name) return;
+        submittingPicker = true;
         pickerDraft = '';
+        try {
+          await createFolderWith(name, threadId);
+        } finally {
+          submittingPicker = false;
+        }
       }}
     >
       <input class="field" placeholder="New folder" maxlength={MAX_FOLDER_NAME} bind:value={pickerDraft} aria-label="New folder name" />
-      <button class="btn primary" type="submit" disabled={!pickerDraft.trim()}>Add</button>
+      <button class="btn primary" type="submit" disabled={!pickerDraft.trim() || submittingPicker}>Add</button>
     </form>
     <p class="pop-hint">Shift + right-click for the browser menu</p>
   {/if}
@@ -337,12 +391,13 @@
     <div class="pop-title">{f.name}</div>
     <div class="swatches" role="group" aria-label="Folder color">
       {#each PALETTE as color (color)}
+        {@const picked = f.color.toLowerCase() === color.toLowerCase()}
         <button
           class="swatch"
-          class:picked={f.color === color}
-          style:background={color}
+          class:picked
+          style:background-color={color}
           aria-label={`Color ${color}`}
-          aria-pressed={f.color === color}
+          aria-pressed={picked}
           onclick={() => updateFolders((list) => recolorFolder(list, f.id, color))}
         ></button>
       {/each}
@@ -350,16 +405,7 @@
     <button class="item" role="menuitem" onclick={() => startRename(f)}>Rename</button>
     <button class="item" role="menuitem" onclick={() => updateFolders((list) => moveFolder(list, f.id, -1))}>Move left</button>
     <button class="item" role="menuitem" onclick={() => updateFolders((list) => moveFolder(list, f.id, 1))}>Move right</button>
-    <button
-      class="item danger"
-      role="menuitem"
-      onclick={() => {
-        folderMenu = null;
-        if (confirm(`Delete the folder “${f.name}”? The chats stay in Messenger.`)) {
-          void updateFolders((list) => deleteFolder(list, f.id));
-        }
-      }}>Delete folder</button
-    >
+    <button class="item danger" role="menuitem" onclick={() => removeFolder(f)}>Delete folder</button>
   {/if}
 </div>
 

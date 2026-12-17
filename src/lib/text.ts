@@ -17,14 +17,62 @@ export const PALETTE = [
   '#8A8D91', // grey
 ] as const;
 
+export const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+export const THREAD_ID = /^[\w-]+$/;
+export const FOLDER_ID = /^[\w-]{1,64}$/;
+
+const FORBIDDEN_KEYS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  'toString',
+  'valueOf',
+  'hasOwnProperty',
+  'isPrototypeOf',
+  'propertyIsEnumerable',
+  'toLocaleString',
+]);
+
+export function isSafeKey(key: string): boolean {
+  return !FORBIDDEN_KEYS.has(key);
+}
+
+const MESSENGER_HOSTS = new Set([
+  'messenger.com',
+  'www.messenger.com',
+  'm.messenger.com',
+  'facebook.com',
+  'www.facebook.com',
+  'web.facebook.com',
+]);
+
 /** Thread id from a chat link such as `/t/123/` or `https://www.messenger.com/e2ee/t/123/`. */
 export function threadIdFromHref(href: string | null | undefined): string | null {
   if (!href) return null;
-  const match = /\/(?:e2ee\/)?t\/([^/?#]+)/.exec(href);
-  return match?.[1] ?? null;
+  const trimmed = href.trim();
+  if (!trimmed || trimmed.startsWith('//')) return null;
+  let url: URL;
+  try {
+    url = new URL(trimmed, 'https://www.messenger.com');
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  if (!MESSENGER_HOSTS.has(url.hostname.toLowerCase())) return null;
+  const match = /^\/(?:messages\/)?(?:e2ee\/)?t\/([\w-]+)(?:\/|$)/.exec(url.pathname);
+  const id = match?.[1] ?? null;
+  return id && isSafeKey(id) ? id : null;
 }
 
 const LETTER = /[\p{L}\p{N}]/u;
+
+function firstGrapheme(text: string): string | undefined {
+  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    const seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    for (const part of seg.segment(text)) return part.segment;
+  }
+  return [...text][0];
+}
 
 /**
  * Up to two initials for a chat name: "weekend plans" -> "WP", "Alex" -> "A",
@@ -32,6 +80,8 @@ const LETTER = /[\p{L}\p{N}]/u;
  * first symbol, and an empty name becomes "?".
  */
 export function initials(name: string, max = 2): string {
+  if (!Number.isFinite(max) || max <= 0) return '';
+  const limit = Math.floor(max);
   const words = name
     .normalize('NFKC')
     .split(/[\s\-_/|·•,.()[\]{}:]+/u)
@@ -40,11 +90,11 @@ export function initials(name: string, max = 2): string {
   for (const word of words) {
     const first = [...word].find((ch) => LETTER.test(ch));
     if (first) letters.push(first.toLocaleUpperCase());
-    if (letters.length >= max) break;
+    if (letters.length >= limit) break;
   }
   if (letters.length) return letters.join('');
-  const firstSymbol = [...name.trim()][0];
-  return firstSymbol ?? '?';
+  const trimmed = name.trim();
+  return trimmed ? (firstGrapheme(trimmed) ?? '?') : '?';
 }
 
 /** Black or white, whichever reads better on a #rrggbb background. */

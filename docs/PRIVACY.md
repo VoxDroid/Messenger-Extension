@@ -16,9 +16,10 @@ In the browser's local extension storage (`storage.local`), on this device only:
 
 - your settings (collapsed, privacy switches, initials style and color, hover card, folder bar, dock width);
 - your folders: name, color and the ids of the chats in them;
+- the currently open folder (`activeFolder`), so your selected tab persists across reloads;
 - the last seen name of each chat you put in a folder, so the settings page can list folder members.
 
-Removing the extension deletes all of it. *Export folders* writes the same data to a file you choose.
+Removing the extension deletes all of it. *Export folders* writes your folders and saved chat names to a JSON file you choose; settings and the open folder selection are not included.
 
 ## What it sends
 
@@ -33,4 +34,4 @@ Nothing. The extension makes no network requests, loads no remote code and has n
 
 ## Contact
 
-Questions or concerns: open an issue on this repository.
+Questions or concerns: open an issue on this repository, or see [SECURITY.md](../SECURITY.md) for reporting security issues privately.

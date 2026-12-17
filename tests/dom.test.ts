@@ -4,11 +4,17 @@ import {
   A,
   cloneHeaderButton,
   findHeaderButtons,
+  findPane,
+  findSearchInput,
   findThreadList,
   itemAt,
+  photosOf,
   previewOf,
+  parseSvg,
+  safeThreadPath,
   scan,
   setButtonIcon,
+  setButtonLabel,
 } from '../src/entrypoints/content/dom';
 import { CHATS, messengerPage } from './fixtures/messenger';
 
@@ -19,6 +25,17 @@ beforeEach(() => {
 describe('scan', () => {
   it('finds the thread list, not the inbox switcher or the conversation', () => {
     expect(findThreadList()?.getAttribute('aria-label')).toBe('Thread list');
+  });
+
+  it('returns empty scan when no thread list exists', () => {
+    document.body.innerHTML = '<div>nothing here</div>';
+    expect(findThreadList()).toBeNull();
+    expect(scan()).toEqual({ nav: null, listHost: null, rows: [] });
+  });
+
+  it('handles a nav with no rows gracefully', () => {
+    document.body.innerHTML = `<div role="navigation"><div role="grid"></div></div>`;
+    expect(findThreadList()).toBeNull();
   });
 
   it('reads every chat row with id, name and unread state', () => {
@@ -71,14 +88,24 @@ describe('scan', () => {
     scan();
     expect(scan().rows[0]!.name).toBe('wonder team🐣');
   });
+
+  it('handles rows with missing preview, empty name, and unread cleared on rescan', () => {
+    const { rows } = scan();
+    // Remove unread dot from row 1 and rescan
+    rows[1]!.item.querySelector('[aria-hidden="true"][role="button"]')?.remove();
+    const second = scan();
+    expect(second.rows[1]!.unread).toBe(false);
+    expect(second.rows[1]!.item.hasAttribute(A.unread)).toBe(false);
+  });
 });
 
-describe('hover preview', () => {
+describe('hover preview, search input, pane, and photos', () => {
   it('finds the chat row an event happened on', () => {
     const { rows } = scan();
     const inner = rows[1]!.link.querySelector('span')!;
     expect(itemAt(inner)).toBe(rows[1]!.item);
     expect(itemAt(document.body)).toBeNull();
+    expect(itemAt(null)).toBeNull();
   });
 
   it('reads the name, whole last message, time and unread state', () => {
@@ -91,6 +118,10 @@ describe('hover preview', () => {
       unread: true,
     });
     expect(previewOf(rows[2]!.item)).toMatchObject({ threadId: '2001', text: 'You: ok', unread: false });
+
+    // Missing thread attribute or link returns null
+    const orphan = document.createElement('div');
+    expect(previewOf(orphan)).toBeNull();
   });
 
   it('keeps what each row showed for the folder list', () => {
@@ -99,12 +130,31 @@ describe('hover preview', () => {
     expect(rows[2]!.path).toBe('/e2ee/t/2001/');
   });
 
-  it('reads photo URLs from the avatar', () => {
+  it('reads photo URLs from img and SVG image elements, and returns empty when no avatar', () => {
     const img = document.querySelectorAll<HTMLImageElement>('[role="row"] img[alt=""]')[0]!;
     img.src = 'https://scontent.example/photo.jpg';
+    const svgImg = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+    svgImg.setAttribute('href', 'https://scontent.example/photo2.jpg');
+    img.parentElement!.appendChild(svgImg);
+
     const { rows } = scan();
-    expect(rows[0]!.photos).toEqual(['https://scontent.example/photo.jpg']);
+    expect(rows[0]!.photos).toEqual(['https://scontent.example/photo.jpg', 'https://scontent.example/photo2.jpg']);
     expect(rows[1]!.photos).toEqual([]);
+    expect(photosOf(document.createElement('div'))).toEqual([]);
+  });
+
+  it('finds the search input and conversation pane', () => {
+    const { nav } = scan();
+    expect(findSearchInput(nav!)?.getAttribute('role')).toBe('combobox');
+    expect(findPane(nav!)?.getAttribute('role')).toBe('main');
+
+    document.querySelector('[role="main"]')?.remove();
+    expect(findPane(nav!)).toBeNull();
+
+    // Detached nav without common ancestor
+    const detached = document.createElement('div');
+    document.body.innerHTML = '<div role="main"></div>';
+    expect(findPane(detached)).toBeNull();
   });
 
   it('puts chat names in link titles only when asked', () => {
@@ -127,14 +177,16 @@ describe('hover preview', () => {
 });
 
 describe('header buttons', () => {
-  it("finds Messenger's new-message button and its group", () => {
+  it("finds Messenger's new-message button and its group, or returns null when missing", () => {
     const { nav } = scan();
     const found = findHeaderButtons(nav!);
     expect(found?.template.querySelector('[aria-label="Start a new message"]')).not.toBeNull();
     expect(found?.group.classList.contains('group')).toBe(true);
+
+    expect(findHeaderButtons(document.createElement('div'))).toBeNull();
   });
 
-  it('copies the button with its classes, a new icon, label and click handler', () => {
+  it('copies the button with its classes, a new icon, label, click and keyboard handlers', () => {
     const { nav } = scan();
     const { template } = findHeaderButtons(nav!)!;
     const onClick = vi.fn();
@@ -148,16 +200,59 @@ describe('header buttons', () => {
     expect(svg.getAttribute('class')).toBe('icon');
     expect(svg.getAttribute('style')).toContain('--x-color');
     expect(button.querySelector('[role="none"]')).not.toBeNull();
+
     button.click();
-    expect(onClick).toHaveBeenCalledWith(button);
+    expect(onClick).toHaveBeenCalledTimes(1);
+
+    // Keyboard activation (Enter and Space)
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(onClick).toHaveBeenCalledTimes(3);
+
+    setButtonLabel(copy, 'New label');
+    setButtonLabel(copy, 'New label'); // idempotent
+    expect(button.getAttribute('aria-label')).toBe('New label');
 
     setButtonIcon(copy, 'expand', '<svg viewBox="0 0 20 20"><rect width="2" height="2"></rect></svg>');
+    setButtonIcon(copy, 'expand', '<svg viewBox="0 0 20 20"><path></path></svg>'); // same name no-op
     expect(svg.querySelector('rect')).not.toBeNull();
     expect(svg.getAttribute('data-mce-icon')).toBe('expand');
+  });
+
+  it('clones anchor-based button templates with wrapped SVG and notification badges, or templates without SVG', () => {
+    const { nav } = scan();
+    const fbWrap = nav!.querySelector<HTMLElement>('.btn-wrap')!; // Facebook <a> with wrapped svg + notifications div
+    const onClick = vi.fn();
+    const copy = cloneHeaderButton(fbWrap, 'Custom', '<svg viewBox="0 0 20 20"><circle r="1"></circle></svg>', onClick);
+    const btn = copy.firstElementChild as HTMLElement;
+    expect(btn.hasAttribute('href')).toBe(false);
+    expect(btn.textContent).not.toContain('notifications');
+
+    // Template with no SVG inside
+    const bare = document.createElement('span');
+    bare.innerHTML = '<div role="button"><span>extra</span></div>';
+    const bareCopy = cloneHeaderButton(bare, 'Bare', '<svg viewBox="0 0 20 20"><circle r="1"></circle></svg>', onClick);
+    expect(bareCopy.querySelector('svg')).not.toBeNull();
   });
 
   it('does not treat the header as part of the chat list', () => {
     const { rows } = scan();
     expect(rows).toHaveLength(4);
+  });
+});
+
+describe("parseSvg and safeThreadPath fallbacks", () => {
+  it("returns a safe fallback svg when markup is malformed or non-svg", () => {
+    const bad = parseSvg("<div>not svg</div>");
+    expect(bad.tagName.toLowerCase()).toBe("svg");
+    expect(bad.getAttribute("viewBox")).toBe("0 0 20 20");
+  });
+
+  it("falls back to canonical /t/<id>/ for unsafe or malformed hrefs", () => {
+    expect(safeThreadPath("/e2ee/t/42/", "42")).toBe("/e2ee/t/42/");
+    expect(safeThreadPath("//evil.example/t/42/", "42")).toBe("/t/42/");
+    expect(safeThreadPath("http://[invalid", "42")).toBe("/t/42/");
+    expect(safeThreadPath(null, "42")).toBe("/t/42/");
   });
 });

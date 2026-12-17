@@ -1,0 +1,49 @@
+name: Bug report / Broken layout
+description: Report a bug or a layout break after a Messenger update
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy reminder:** Never attach a saved copy of `messenger.com` (it contains your conversations). Before taking a screenshot, turn on **Hide chat photos**, **Blur chat names**, and **Blur message previews**.
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Browser
+      options:
+        - Chrome
+        - Edge
+        - Firefox
+        - Other Chromium browser
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Browser & Extension versions
+      placeholder: e.g. Chrome 134 / Messenger Extension 0.1.0
+    validations:
+      required: true
+  - type: checkboxes
+    id: environment
+    attributes:
+      label: Messenger state
+      options:
+        - label: Light mode
+        - label: Dark mode
+        - label: Collapsed dock
+        - label: Expanded chat list
+        - label: Folder view open
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened vs. what you expected
+      placeholder: Describe the issue clearly and steps to reproduce it.
+    validations:
+      required: true
+  - type: textarea
+    id: console
+    attributes:
+      label: Browser console errors (optional)
+      render: text
+      placeholder: Paste any errors from DevTools on messenger.com (redact personal names/ids).

@@ -11,15 +11,22 @@
   }
 
   let { label, hint, checked, icon, onchange }: Props = $props();
+  const hintId = $props.id();
 </script>
 
 <label class="row">
   <span class="icon-circle" aria-hidden="true">{@render icon()}</span>
   <span class="text">
     <span class="label">{label}</span>
-    {#if hint}<span class="hint">{hint}</span>{/if}
+    {#if hint}<span class="hint" id={hintId}>{hint}</span>{/if}
   </span>
-  <input type="checkbox" role="switch" {checked} onchange={(e) => onchange(e.currentTarget.checked)} />
+  <input
+    type="checkbox"
+    role="switch"
+    {checked}
+    aria-describedby={hint ? hintId : undefined}
+    onchange={(e) => onchange(e.currentTarget.checked)}
+  />
   <span class="track" aria-hidden="true"><span class="thumb"></span></span>
 </label>
 
@@ -117,5 +124,12 @@
   input:focus-visible + .track {
     outline: 2px solid var(--accent, #0866ff);
     outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .track,
+    .thumb {
+      transition: none;
+    }
   }
 </style>
