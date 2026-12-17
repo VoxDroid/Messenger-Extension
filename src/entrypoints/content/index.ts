@@ -1,5 +1,6 @@
 import { mount, unmount } from 'svelte';
 import { foldersOf } from '@/lib/folders';
+import { OPEN_MENU_MESSAGE } from '@/lib/messages';
 import {
   activeFolderItem,
   DEFAULT_SETTINGS,
@@ -7,9 +8,21 @@ import {
   getSettings,
   settingsItem,
   threadNamesItem,
+  updateSettings,
 } from '@/lib/storage';
-import { A, applyFilter, ensureFolderButtons, scan, type ScanResult } from './dom';
+import {
+  A,
+  applyFilter,
+  cloneHeaderButton,
+  ensureFolderButtons,
+  findHeaderButtons,
+  scan,
+  setButtonIcon,
+  setButtonLabel,
+  type ScanResult,
+} from './dom';
 import FolderBar from './FolderBar.svelte';
+import { ICON_COLLAPSE, ICON_EXPAND, ICON_MENU } from './icons';
 import pageCss from './page.css?inline';
 import { ui, type RowInfo } from './state.svelte';
 
@@ -39,9 +52,15 @@ export default defineContentScript({
       threadNamesItem.getValue(),
     ]);
 
+    let last: ScanResult | null = null;
+    let rowsKey = '';
+
+    // ---------- folder bar and popovers (Svelte, in a shadow root) ----------
+
     const bar = await createShadowRootUi(ctx, {
       name: 'chatdock-bar',
       position: 'inline',
+      inheritStyles: true,
       anchor: () => last?.listHost ?? null,
       append: 'before',
       onMount: (container) => mount(FolderBar, { target: container }),
@@ -51,16 +70,64 @@ export default defineContentScript({
     });
     bar.shadowHost.setAttribute(A.own, '');
     let barMounted = false;
-    let last: ScanResult | null = null;
-    let rowsKey = '';
 
-    function openMenu(threadId: string, button: HTMLElement) {
+    // ---------- ChatDock's buttons, copied from Messenger's header button ----------
+
+    const buttons = document.createElement('div');
+    buttons.setAttribute(A.own, '');
+    buttons.setAttribute('data-mce-buttons', '');
+    let collapseButton: HTMLElement | null = null;
+    let menuButton: HTMLElement | null = null;
+
+    function anchorBelow(el: HTMLElement) {
+      const r = el.getBoundingClientRect();
+      return ui.settings.collapsed ? { x: r.right + 8, y: r.top } : { x: r.right - 360, y: r.bottom + 8 };
+    }
+
+    function openMenu(anchor: HTMLElement) {
+      if (ui.menu) {
+        ui.menu.anchor.removeAttribute('aria-expanded');
+        ui.menu = null;
+        return;
+      }
+      anchor.setAttribute('aria-expanded', 'true');
+      ui.menu = { ...anchorBelow(anchor), anchor };
+    }
+
+    function placeButtons(result: ScanResult) {
+      const header = result.nav ? findHeaderButtons(result.nav) : null;
+      if (!header) return;
+      if (!collapseButton || !menuButton) {
+        collapseButton = cloneHeaderButton(header.template, 'Collapse chat list', ICON_COLLAPSE, () =>
+          updateSettings({ collapsed: !ui.settings.collapsed }),
+        );
+        menuButton = cloneHeaderButton(header.template, 'ChatDock', ICON_MENU, (el) => openMenu(el));
+        buttons.append(menuButton, collapseButton);
+      }
+      const collapsed = ui.settings.collapsed;
+      setButtonLabel(collapseButton, collapsed ? 'Expand chat list (Alt+Shift+C)' : 'Collapse chat list (Alt+Shift+C)');
+      setButtonIcon(collapseButton, collapsed ? 'expand' : 'collapse', collapsed ? ICON_EXPAND : ICON_COLLAPSE);
+      setButtonLabel(menuButton, 'ChatDock');
+
+      // Expanded: next to Messenger's own buttons. Collapsed: the header is hidden, so on top of the dock.
+      if (collapsed) {
+        if (result.listHost && buttons.nextElementSibling !== (barMounted ? bar.shadowHost : result.listHost)) {
+          (barMounted ? bar.shadowHost : result.listHost).before(buttons);
+        }
+      } else if (buttons.parentElement !== header.group || header.group.firstElementChild !== buttons) {
+        header.group.prepend(buttons);
+      }
+    }
+
+    // ---------- chat rows ----------
+
+    function openPicker(threadId: string, button: HTMLElement) {
       // A button opened by keyboard or script may be hidden; fall back to its row's box.
       let rect = button.getBoundingClientRect();
       if (!rect.width) rect = button.closest(`[${A.item}]`)?.getBoundingClientRect() ?? rect;
-      ui.menu?.anchor.removeAttribute('aria-expanded');
+      ui.picker?.anchor.removeAttribute('aria-expanded');
       button.setAttribute('aria-expanded', 'true');
-      ui.menu = { threadId, x: rect.right, y: rect.bottom + 4, anchor: button };
+      ui.picker = { threadId, x: rect.right, y: rect.bottom + 4, anchor: button };
     }
 
     /** Keep stored names of chats that are in folders up to date. */
@@ -71,9 +138,7 @@ export default defineContentScript({
           changed[row.threadId] = row.name;
         }
       }
-      if (Object.keys(changed).length) {
-        void threadNamesItem.setValue({ ...ui.threadNames, ...changed });
-      }
+      if (Object.keys(changed).length) void threadNamesItem.setValue({ ...ui.threadNames, ...changed });
     }
 
     function apply() {
@@ -89,7 +154,7 @@ export default defineContentScript({
 
       const active = s.showFolders ? ui.folders.find((f) => f.id === ui.activeFolder) : undefined;
       applyFilter(result.rows, active ? new Set(active.threadIds) : null);
-      if (s.showFolders) ensureFolderButtons(result.rows, 'Add to folder', openMenu);
+      if (s.showFolders) ensureFolderButtons(result.rows, 'Add to folder', openPicker);
 
       if (result.listHost) {
         if (!barMounted) {
@@ -99,6 +164,7 @@ export default defineContentScript({
           // Messenger re-rendered the sidebar: move the bar (and its live state) back into place.
           result.listHost.before(bar.shadowHost);
         }
+        placeButtons(result);
       }
 
       const rows = result.rows.map(({ threadId, name, unread }) => ({ threadId, name, unread }));
@@ -122,7 +188,14 @@ export default defineContentScript({
 
     const unwatch = [
       settingsItem.watch((v) => {
+        const wasCollapsed = ui.settings.collapsed;
         ui.settings = { ...DEFAULT_SETTINGS, ...v };
+        // The menu is placed against its button, which moves when the list collapses.
+        if (ui.menu && wasCollapsed !== ui.settings.collapsed) {
+          requestAnimationFrame(() => {
+            if (ui.menu && menuButton) ui.menu = { ...anchorBelow(ui.menu.anchor), anchor: ui.menu.anchor };
+          });
+        }
         schedule();
       }),
       foldersItem.watch((v) => {
@@ -142,6 +215,14 @@ export default defineContentScript({
       }),
     ];
 
+    // The browser toolbar icon opens the menu (see background.ts).
+    const onMessage = (message: unknown) => {
+      if ((message as { type?: string })?.type !== OPEN_MENU_MESSAGE) return;
+      if (menuButton?.firstElementChild && !ui.menu) openMenu(menuButton.firstElementChild as HTMLElement);
+      return Promise.resolve(true);
+    };
+    browser.runtime.onMessage.addListener(onMessage);
+
     const observer = new MutationObserver(schedule);
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
     apply();
@@ -149,6 +230,7 @@ export default defineContentScript({
     ctx.onInvalidated(() => {
       observer.disconnect();
       unwatch.forEach((stop) => stop());
+      browser.runtime.onMessage.removeListener(onMessage);
       bar.remove();
       style.remove();
       for (const attr of Object.values(ROOT_FLAGS)) document.documentElement.removeAttribute(attr);
