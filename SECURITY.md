@@ -1,5 +1,14 @@
 # Security Policy
 
+## Supported Versions
+
+Security fixes are released for the latest minor/patch version on `main`:
+
+| Version | Supported |
+| --- | --- |
+| `0.1.x` (latest) | Yes |
+| `< 0.1.0` | No |
+
 ## Reporting a Vulnerability
 
 If you discover a security or privacy issue in Messenger Extension (for example, unintended data exposure, cross-site scripting in injected UI, or manifest permission creep), please report it privately rather than opening a public issue:
@@ -17,6 +26,6 @@ Do **not** attach a saved copy of `messenger.com` or unredacted screenshots of y
 ## Scope & Security Model
 
 - Messenger Extension runs only on `https://www.messenger.com/*` and requests only the `storage` permission.
-- It makes no network requests, loads no remote code, and uses no `eval` or `innerHTML` with untrusted chat content.
+- Extension pages enforce `connect-src 'none'`; the extension makes no extension-initiated network requests, loads no remote code, and uses no `eval` or `innerHTML` with untrusted chat content.
 - All settings, folders, and cached folder-member names stay in the browser's `storage.local` on your device.
 - See [docs/PRIVACY.md](docs/PRIVACY.md) for the complete data handling policy.

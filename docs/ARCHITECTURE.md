@@ -47,13 +47,13 @@ Messenger's markup uses generated atomic class names (`x9f619 x1n2onr6 …`) tha
 
 None of this depends on the page language.
 
-Everything found is tagged with a `data-mce-*` attribute (`data-mce-item`, `data-mce-avatar`, `data-mce-preview`, …). `page.css` targets only those attributes plus switches on `<html>` (`data-mce-collapsed`, `data-mce-privacy`, `data-mce-initials-style`, `data-mce-blur-names`, `data-mce-blur-previews`, `data-mce-folders`, `data-mce-folder-view`, `data-mce-vt`) and the custom properties `--mce-dock-width`, `--mce-initials-bg` and `--mce-initials-fg`. Turning a feature off is removing one attribute.
+Everything found is tagged with a `data-mce-*` attribute (`data-mce-item`, `data-mce-avatar`, `data-mce-preview`, …). `page.css` targets only those attributes plus switches on `<html>` (`data-mce-collapsed`, `data-mce-privacy`, `data-mce-initials-style`, `data-mce-blur-names`, `data-mce-blur-previews`, `data-mce-folder-view`, `data-mce-vt` (while `data-mce-folders` marks enabled state on `<html>`)) and the custom properties `--mce-dock-width`, `--mce-initials-bg` and `--mce-initials-fg`. Turning a feature off is removing one attribute.
 
 Messenger's atomic classes use doubled selectors (`.x1abc.x1abc`) for some properties, so rules in `page.css` that override Messenger's own elements use `!important`.
 
 ## Keeping up with a live page
 
-Messenger re-renders constantly. `index.ts` watches `document.body` with a `MutationObserver` and runs `apply()` at most once per animation frame. `apply()` scans, tags, records what each row shows, and puts the folder bar and header buttons back if Messenger moved them.
+Messenger re-renders constantly. `index.ts` scopes its `MutationObserver` to the chat-list navigation landmark once attached (falling back to a structural-only `document.body` observer while waiting for mount) and runs `apply()` at most once per animation frame. `apply()` scans, tags, records what each row shows, and puts the folder bar and header buttons back if Messenger moved them.
 
 Every write in `dom.ts` first checks whether the value is already right. A second scan therefore changes nothing, the observer sees no new mutations, and the loop stops. A test (`settles: a second scan changes nothing`) guards this.
 
@@ -89,7 +89,7 @@ Two curves are shared everywhere: `--mce-spring` for moves (a damped spring with
 - **Popovers** animate with `@starting-style` and `transition-behavior: allow-discrete`, growing from the point they were opened at (`placePopover` sets `transform-origin`). Once open, a move glides (`--mce-glide`), which is how the hover card follows the pointer from chat to chat.
 - **Smaller pieces**: a pill slides under the selected folder tab (a ring in the dock), unread dots and counts pop in, the initials fade in while the glass blur thickens, and buttons press in.
 
-`prefers-reduced-motion: reduce` turns all of it off: `ms()` returns 0 for Svelte transitions, view transitions are skipped, and CSS transitions are removed.
+`prefers-reduced-motion: reduce` disables movement animations: `ms()` returns 0 for Svelte transitions, view transitions are skipped, and CSS motion transitions are removed (popovers keep a brief 120 ms opacity fade).
 
 ## Initials
 

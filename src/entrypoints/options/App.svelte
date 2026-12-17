@@ -12,6 +12,7 @@
     createFolder,
     deleteFolder,
     moveFolder,
+    normalizeFolders,
     parseFolders,
     recolorFolder,
     removeThread,
@@ -23,11 +24,13 @@
   import {
     activeFolderItem,
     DEFAULT_SETTINGS,
-    normalizeSettings,
     DOCK_WIDTH_MAX,
     DOCK_WIDTH_MIN,
     foldersItem,
+    getFolders,
     getSettings,
+    importFoldersAndNames,
+    normalizeSettings,
     pruneThreadNames,
     settingsItem,
     threadNamesItem,
@@ -36,23 +39,47 @@
     type InitialsStyle,
     type Settings,
   } from '@/lib/storage';
-  import { initials, PALETTE, textOn } from '@/lib/text';
+  import { HEX_COLOR, initials, PALETTE, paletteLabel, textOn } from '@/lib/text';
 
   const MAX_BACKUP_BYTES = 1_000_000;
 
   let settings = $state<Settings>({ ...DEFAULT_SETTINGS });
+  let draftDockWidth = $state(DEFAULT_SETTINGS.dockWidth);
+  let draftInitialsColor = $state(DEFAULT_SETTINGS.initialsColor);
   let folders = $state<Folder[]>([]);
   let threadNames = $state<Record<string, string>>({});
-  let shortcuts = $state<{ description: string; shortcut: string }[]>([]);
+  let shortcuts = $state<{ name: string; description: string; shortcut: string }[]>([]);
 
   let openFolder = $state<string | null>(null);
   let editing = $state<string | null>(null);
   let editDraft = $state('');
+  let editInputEl = $state<HTMLInputElement>();
+  let confirmingDeleteId = $state<string | null>(null);
+  let pendingImport = $state<{ folders: Folder[]; threadNames: unknown } | null>(null);
   let newName = $state('');
   let addingFolder = $state(false);
   let notice = $state('');
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   let fileInput = $state<HTMLInputElement>();
+
+  const collapseShortcut = $derived(shortcuts.find((s) => s.name === 'toggle-collapse')?.shortcut);
+  const privacyShortcut = $derived(shortcuts.find((s) => s.name === 'toggle-privacy')?.shortcut);
+  const collapseHint = $derived(
+    collapseShortcut && collapseShortcut !== 'Not set'
+      ? `Only chat photos stay · ${collapseShortcut}`
+      : 'Only chat photos stay',
+  );
+  const privacyHint = $derived(
+    privacyShortcut && privacyShortcut !== 'Not set'
+      ? `Show initials instead · ${privacyShortcut}`
+      : 'Show initials instead',
+  );
+
+  function syncSettings(next: Settings) {
+    settings = next;
+    draftDockWidth = next.dockWidth;
+    draftInitialsColor = next.initialsColor;
+  }
 
   $effect(() => {
     let active = true;
@@ -63,35 +90,43 @@
     const unwatch = [
       settingsItem.watch((v) => {
         settingsWatched = true;
-        settings = normalizeSettings(v);
+        syncSettings(normalizeSettings(v));
       }),
       foldersItem.watch((v) => {
         foldersWatched = true;
-        folders = v ?? [];
+        folders = normalizeFolders(v);
       }),
       threadNamesItem.watch((v) => {
         namesWatched = true;
-        threadNames = v ?? {};
+        threadNames = sanitizeThreadNames(v);
       }),
     ];
 
     void (async () => {
-      const [initSettings, initFolders, initNames] = await Promise.all([
-        getSettings(),
-        foldersItem.getValue(),
-        threadNamesItem.getValue(),
-      ]);
-      if (!active) return;
-      if (!settingsWatched) settings = initSettings;
-      if (!foldersWatched) folders = initFolders;
-      if (!namesWatched) threadNames = initNames;
+      try {
+        const [initSettings, initFolders, initNames] = await Promise.all([
+          getSettings(),
+          getFolders(),
+          threadNamesItem.getValue(),
+        ]);
+        if (!active) return;
+        if (!settingsWatched) syncSettings(initSettings);
+        if (!foldersWatched) folders = initFolders;
+        if (!namesWatched) threadNames = sanitizeThreadNames(initNames);
+      } catch {
+        if (active) flash("Couldn't load saved settings.");
+      }
 
       try {
         const commands = await browser.commands.getAll();
         if (!active) return;
         shortcuts = commands
           .filter((c) => c.description)
-          .map((c) => ({ description: c.description!, shortcut: c.shortcut || 'Not set' }));
+          .map((c, idx) => ({
+            name: c.name || `cmd-${idx}`,
+            description: c.description!,
+            shortcut: c.shortcut || 'Not set',
+          }));
       } catch {
         // Commands API may be unavailable in restricted contexts; leave shortcuts empty.
       }
@@ -104,8 +139,15 @@
     };
   });
 
-  function set<K extends keyof Settings>(key: K, value: Settings[K]) {
-    void updateSettings({ [key]: value });
+  async function set<K extends keyof Settings>(key: K, value: Settings[K]) {
+    const prev = settings;
+    try {
+      const next = await updateSettings({ [key]: value });
+      syncSettings(next);
+    } catch {
+      syncSettings(prev);
+      flash("Couldn't save that setting.");
+    }
   }
 
   const STYLES: { id: InitialsStyle; label: string }[] = [
@@ -115,7 +157,10 @@
     { id: 'custom', label: 'Custom' },
   ];
 
-  const nameOf = (threadId: string) => (Object.hasOwn(threadNames, threadId) && threadNames[threadId]) || `Chat ${threadId.slice(-4)}`;
+  const safeColor = (color: string) => (HEX_COLOR.test(color) ? color : PALETTE[0]);
+
+  const nameOf = (threadId: string) =>
+    (Object.hasOwn(threadNames, threadId) && threadNames[threadId]) || `Chat ${threadId.slice(-4)}`;
 
   function flash(text: string) {
     clearTimeout(noticeTimer);
@@ -132,9 +177,11 @@
     const name = newName.trim();
     if (!name) return;
     addingFolder = true;
-    newName = '';
     try {
       await updateFolders((f) => createFolder(f, name));
+      newName = '';
+    } catch {
+      flash("Couldn't create that folder.");
     } finally {
       addingFolder = false;
     }
@@ -144,19 +191,40 @@
     if (editing !== id) return;
     const name = editDraft;
     editing = null;
-    if (name.trim()) await updateFolders((f) => renameFolder(f, id, name));
+    if (!name.trim()) return;
+    try {
+      await updateFolders((f) => renameFolder(f, id, name));
+    } catch {
+      flash("Couldn't rename that folder.");
+    }
   }
 
-  async function remove(folder: Folder) {
-    if (!confirm(`Delete the folder “${folder.name}”? The chats stay in Messenger.`)) return;
-    const next = await updateFolders((f) => deleteFolder(f, folder.id));
-    if ((await activeFolderItem.getValue()) === folder.id) await activeFolderItem.setValue(null);
-    await pruneThreadNames(next);
+  async function confirmRemove(folder: Folder) {
+    confirmingDeleteId = null;
+    try {
+      await updateFolders((f) => deleteFolder(f, folder.id));
+      if ((await activeFolderItem.getValue()) === folder.id) await activeFolderItem.setValue(null);
+      await pruneThreadNames();
+    } catch {
+      flash("Couldn't delete that folder.");
+    }
   }
 
   async function removeChat(folderId: string, threadId: string) {
-    const next = await updateFolders((f) => removeThread(f, folderId, threadId));
-    await pruneThreadNames(next);
+    try {
+      await updateFolders((f) => removeThread(f, folderId, threadId));
+      await pruneThreadNames();
+    } catch {
+      flash("Couldn't remove that chat.");
+    }
+  }
+
+  async function mutateFolders(change: (list: Folder[]) => Folder[]) {
+    try {
+      await updateFolders(change);
+    } catch {
+      flash("Couldn't update folders.");
+    }
   }
 
   function exportBackup() {
@@ -172,7 +240,7 @@
     a.href = url;
     a.download = `messenger-extension-folders-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
 
   async function importBackup(e: Event) {
@@ -184,14 +252,19 @@
       if (file.size > MAX_BACKUP_BYTES) throw new Error('File is too large (max 1 MB).');
       const data = JSON.parse(await file.text());
       const imported = parseFolders(Array.isArray(data) ? data : data?.folders);
-      if (!confirm(`Replace your ${folders.length} folder(s) with the ${imported.length} in this file?`)) return;
-      const saved = await updateFolders(() => imported);
-      const keep = new Set(saved.flatMap((f) => f.threadIds));
-      const clean = sanitizeThreadNames(data?.threadNames, keep);
-      const merged = sanitizeThreadNames({ ...threadNames, ...clean }, keep);
-      await threadNamesItem.setValue(merged);
-      const activeId = await activeFolderItem.getValue();
-      if (activeId && !saved.some((f) => f.id === activeId)) await activeFolderItem.setValue(null);
+      pendingImport = { folders: imported, threadNames: data?.threadNames };
+    } catch (err) {
+      pendingImport = null;
+      flash(`Couldn't import that file. ${(err as Error).message}`);
+    }
+  }
+
+  async function confirmImport() {
+    const queued = pendingImport;
+    if (!queued) return;
+    pendingImport = null;
+    try {
+      const { folders: saved } = await importFoldersAndNames(queued.folders, queued.threadNames);
       flash(`Imported ${saved.length} folder${saved.length === 1 ? '' : 's'}.`);
     } catch (err) {
       flash(`Couldn't import that file. ${(err as Error).message}`);
@@ -227,29 +300,32 @@
   <section>
     <h2>Chat list</h2>
     <div class="card">
-      <Switch label="Collapse chat list" hint="Only chat photos stay · Alt+Shift+C" checked={settings.collapsed} onchange={(v) => set('collapsed', v)}>
+      <Switch label="Collapse chat list" hint={collapseHint} checked={settings.collapsed} onchange={(v) => set('collapsed', v)}>
         {#snippet icon()}
           <svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor"><path d="M4.5 3A2.5 2.5 0 0 0 2 5.5v9A2.5 2.5 0 0 0 4.5 17h11a2.5 2.5 0 0 0 2.5-2.5v-9A2.5 2.5 0 0 0 15.5 3zM3.5 5.5a1 1 0 0 1 1-1H7v11H4.5a1 1 0 0 1-1-1zm5 10v-11h7a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1z" /></svg>
         {/snippet}
       </Switch>
 
-      <label class="row">
+      <div class="row static-row">
         <span class="icon-circle" aria-hidden="true">
           <svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor"><path d="M2.22 9.47a.75.75 0 0 0 0 1.06l2.5 2.5a.75.75 0 1 0 1.06-1.06L4.56 10.75h10.88l-1.22 1.22a.75.75 0 1 0 1.06 1.06l2.5-2.5a.75.75 0 0 0 0-1.06l-2.5-2.5a.75.75 0 1 0-1.06 1.06l1.22 1.22H4.56l1.22-1.22a.75.75 0 0 0-1.06-1.06z" /></svg>
         </span>
         <span class="text">
-          <span class="label">Collapsed width</span>
+          <span class="label" id="dock-width-label">Collapsed width</span>
           <input
             type="range"
             min={DOCK_WIDTH_MIN}
             max={DOCK_WIDTH_MAX}
             step="4"
-            value={settings.dockWidth}
-            oninput={(e) => set('dockWidth', Number(e.currentTarget.value))}
+            value={draftDockWidth}
+            aria-labelledby="dock-width-label"
+            aria-valuetext={`${draftDockWidth} pixels`}
+            oninput={(e) => (draftDockWidth = Number(e.currentTarget.value))}
+            onchange={(e) => set('dockWidth', Number(e.currentTarget.value))}
           />
         </span>
-        <span class="value">{settings.dockWidth} px</span>
-      </label>
+        <span class="value" aria-hidden="true">{draftDockWidth} px</span>
+      </div>
 
       <Switch
         label="Show the last message on hover"
@@ -273,7 +349,7 @@
   <section>
     <h2>Privacy</h2>
     <div class="card">
-      <Switch label="Hide chat photos" hint="Show initials instead · Alt+Shift+P" checked={settings.privacy} onchange={(v) => set('privacy', v)}>
+      <Switch label="Hide chat photos" hint={privacyHint} checked={settings.privacy} onchange={(v) => set('privacy', v)}>
         {#snippet icon()}
           <svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor"><path d="M2.22 2.22a.75.75 0 0 1 1.06 0l14.5 14.5a.75.75 0 1 1-1.06 1.06l-2.4-2.4A8.6 8.6 0 0 1 10 16.5c-4.1 0-7.06-2.8-8.33-5.6a2.1 2.1 0 0 1 0-1.8 10 10 0 0 1 2.85-3.7L2.22 3.28a.75.75 0 0 1 0-1.06m3.37 4.43a8.5 8.5 0 0 0-2.55 3.08.6.6 0 0 0 0 .54C4.1 12.6 6.6 15 10 15a7 7 0 0 0 3.25-.79l-1.6-1.6A3 3 0 0 1 7.4 8.35zM10 3.5c4.1 0 7.06 2.8 8.33 5.6a2.1 2.1 0 0 1 0 1.8 10 10 0 0 1-1.7 2.47l-1.06-1.06a8.4 8.4 0 0 0 1.39-2.04.6.6 0 0 0 0-.54C15.9 7.4 13.4 5 10 5q-.9 0-1.73.2L7.06 3.98A8.7 8.7 0 0 1 10 3.5" /></svg>
         {/snippet}
@@ -294,8 +370,8 @@
               />
               <span
                 class="avatar {style.id}"
-                style:--custom-bg={settings.initialsColor}
-                style:--custom-fg={textOn(settings.initialsColor)}
+                style:--custom-bg={draftInitialsColor}
+                style:--custom-fg={textOn(draftInitialsColor)}
                 aria-hidden="true"
               >
                 {#if style.id === 'glass'}{@render samplePhoto()}{/if}
@@ -310,19 +386,24 @@
           <div class="custom-color" transition:slide={{ duration: ms(420), easing: spring }}>
             <div class="swatches" role="group" aria-label="Initials color">
               {#each PALETTE as color (color)}
-                {@const picked = settings.initialsColor.toLowerCase() === color.toLowerCase()}
+                {@const picked = draftInitialsColor.toLowerCase() === color.toLowerCase()}
                 <button
                   class="swatch"
                   class:picked
                   style:background-color={color}
-                  aria-label={`Color ${color}`}
+                  aria-label={`Color ${paletteLabel(color)}`}
                   aria-pressed={picked}
                   onclick={() => set('initialsColor', color)}
                 ></button>
               {/each}
             </div>
             <label class="picker">
-              <input type="color" value={settings.initialsColor} oninput={(e) => set('initialsColor', e.currentTarget.value)} />
+              <input
+                type="color"
+                value={draftInitialsColor}
+                oninput={(e) => (draftInitialsColor = e.currentTarget.value)}
+                onchange={(e) => set('initialsColor', e.currentTarget.value)}
+              />
               <span>Any color</span>
             </label>
           </div>
@@ -353,7 +434,7 @@
           transition:slide={{ duration: ms(380), easing: spring }}
         >
           <button class="row" aria-expanded={openFolder === folder.id} onclick={() => (openFolder = openFolder === folder.id ? null : folder.id)}>
-            <span class="folder-avatar" style:background-color={folder.color} style:color={textOn(folder.color)} aria-hidden="true">
+            <span class="folder-avatar" style:background-color={safeColor(folder.color)} style:color={textOn(safeColor(folder.color))} aria-hidden="true">
               {initials(folder.name, 1)}
             </span>
             <span class="text">
@@ -368,6 +449,7 @@
               {#if editing === folder.id}
                 <input
                   class="field"
+                  bind:this={editInputEl}
                   maxlength={MAX_FOLDER_NAME}
                   bind:value={editDraft}
                   use:focusOnMount
@@ -387,9 +469,9 @@
                     class="swatch"
                     class:picked
                     style:background-color={color}
-                    aria-label={`Color ${color}`}
+                    aria-label={`Color ${paletteLabel(color)}`}
                     aria-pressed={picked}
-                    onclick={() => updateFolders((f) => recolorFolder(f, folder.id, color))}
+                    onclick={() => mutateFolders((f) => recolorFolder(f, folder.id, color))}
                   ></button>
                 {/each}
               </div>
@@ -397,19 +479,28 @@
                 <button
                   class="btn small"
                   onclick={() => {
+                    if (editing === folder.id) {
+                      editInputEl?.focus();
+                      return;
+                    }
                     editDraft = folder.name;
                     editing = folder.id;
                   }}>Rename</button
                 >
-                <button class="btn small" disabled={i === 0} onclick={() => updateFolders((f) => moveFolder(f, folder.id, -1))}>Move up</button>
-                <button class="btn small" disabled={i === folders.length - 1} onclick={() => updateFolders((f) => moveFolder(f, folder.id, 1))}>Move down</button>
-                <button class="btn small danger" onclick={() => remove(folder)}>Delete</button>
+                <button class="btn small" disabled={i === 0} onclick={() => mutateFolders((f) => moveFolder(f, folder.id, -1))}>Move up</button>
+                <button class="btn small" disabled={i === folders.length - 1} onclick={() => mutateFolders((f) => moveFolder(f, folder.id, 1))}>Move down</button>
+                {#if confirmingDeleteId === folder.id}
+                  <button class="btn small danger-solid" onclick={() => confirmRemove(folder)}>Confirm delete</button>
+                  <button class="btn small" onclick={() => (confirmingDeleteId = null)}>Cancel</button>
+                {:else}
+                  <button class="btn small danger" onclick={() => (confirmingDeleteId = folder.id)}>Delete</button>
+                {/if}
               </div>
               {#if folder.threadIds.length}
                 <ul class="chats">
                   {#each folder.threadIds as threadId (threadId)}
                     <li>
-                      <a href={`https://www.messenger.com/t/${threadId}/`} target="_blank" rel="noreferrer">{nameOf(threadId)}</a>
+                      <a href={`https://www.messenger.com/t/${encodeURIComponent(threadId)}/`} target="_blank" rel="noreferrer">{nameOf(threadId)}</a>
                       <button
                         class="remove"
                         title="Remove from folder"
@@ -447,7 +538,18 @@
         <button class="btn" onclick={() => fileInput?.click()}>Import folders</button>
         <input bind:this={fileInput} type="file" accept="application/json,.json" hidden onchange={importBackup} />
       </div>
-      {#if notice}<p class="notice" role="status">{notice}</p>{/if}
+      {#if pendingImport}
+        <div class="confirm-bar">
+          <p class="hint">
+            Replace your {folders.length} folder{folders.length === 1 ? '' : 's'} with the {pendingImport.folders.length} in this file?
+          </p>
+          <div class="buttons">
+            <button class="btn small primary" onclick={confirmImport}>Replace folders</button>
+            <button class="btn small" onclick={() => (pendingImport = null)}>Cancel</button>
+          </div>
+        </div>
+      {/if}
+      <p class="notice" class:hidden={!notice} role="status">{notice}</p>
     </div>
   </section>
 
@@ -455,7 +557,7 @@
     <h2>Keyboard shortcuts</h2>
     <div class="card pad-card">
       <dl class="keys">
-        {#each shortcuts as s (s.description)}
+        {#each shortcuts as s (s.name)}
           <dt>{s.description}</dt>
           <dd><kbd>{s.shortcut}</kbd></dd>
         {/each}
@@ -477,6 +579,7 @@
 
   header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 16px;
     margin-bottom: 24px;
@@ -539,7 +642,7 @@
     background: var(--hover-overlay);
   }
 
-  label.row {
+  .static-row {
     cursor: default;
   }
 
@@ -598,7 +701,8 @@
   /* ---------- initials style ---------- */
 
   .block {
-    padding: 10px 8px 12px 56px;
+    padding-block: 10px 12px;
+    padding-inline: 56px 8px;
   }
 
   .styles {
@@ -609,6 +713,7 @@
   }
 
   .style {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -778,11 +883,13 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 4px 8px 16px 56px;
+    padding-block: 4px 16px;
+    padding-inline: 56px 8px;
   }
 
   .swatches {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
   }
 
@@ -864,8 +971,20 @@
     color: var(--negative);
   }
 
+  .btn.danger-solid {
+    background: var(--negative-solid);
+    color: #fff;
+  }
+
   .pad-card .buttons {
     margin-top: 12px;
+  }
+
+  .confirm-bar {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: var(--comment-background);
   }
 
   .chats {
@@ -926,6 +1045,10 @@
     margin-top: 12px;
   }
 
+  .notice.hidden {
+    margin-top: 0;
+  }
+
   .new {
     display: flex;
     gap: 8px;
@@ -940,7 +1063,7 @@
     border: 0;
     border-radius: 18px;
     background: var(--comment-background);
-    outline: none;
+    outline: 2px solid transparent;
   }
 
   .field:focus-visible {

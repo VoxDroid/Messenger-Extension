@@ -27,7 +27,7 @@
   onDestroy(hoverLeave);
 </script>
 
-<div class="card" popover="manual" bind:this={el} role="tooltip">
+<div class="card" popover="manual" bind:this={el} aria-hidden="true">
   {#if shown}
     {@const h = shown}
     <div class="head">
@@ -48,8 +48,10 @@
     inset: auto;
     width: max-content;
     max-width: 320px;
+    max-height: min(400px, 70vh);
     margin: 0;
     padding: 10px 12px;
+    overflow-y: auto;
     border: 0;
     border-radius: 8px;
     background: var(--card-background, #fff);

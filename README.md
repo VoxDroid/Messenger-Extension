@@ -49,18 +49,18 @@ Messenger only draws the chats near where you have scrolled and loads older ones
 
 | Shortcut | Action |
 | --- | --- |
-| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | Collapse or expand the chat list |
-| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | Turn privacy mode on or off |
+| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> on macOS) | Collapse or expand the chat list |
+| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> on macOS) | Turn privacy mode on or off |
 
-Shortcuts can be changed at `chrome://extensions/shortcuts` (Chrome, Edge) or *Manage Extension Shortcuts* in `about:addons` (Firefox).
+Shortcuts can be changed at `chrome://extensions/shortcuts` (Chrome), `edge://extensions/shortcuts` (Edge), or *Manage Extension Shortcuts* in `about:addons` (Firefox).
 
 ## Install
 
-Messenger Extension is not in the browser stores yet. Download a zip from the [latest release](../../releases/latest), or try the newest changes from the [Unreleased](../../releases/tag/unreleased) builds, which are refreshed on every push to `main`. You can also build it from source (see [Development](#development)).
+Messenger Extension is not in the browser stores yet. Download a zip from the [latest release](https://github.com/VoxDroid/Messenger-Extension/releases/latest), or try the newest changes from the [Unreleased](https://github.com/VoxDroid/Messenger-Extension/releases/tag/unreleased) builds, which are refreshed on every push to `main`. You can also build it from source (see [Development](#development)).
 
 Use the folder steps below with an unzipped download instead of `.output/…`; Firefox takes the zip as it is.
 
-### Chrome, Edge and other Chromium browsers
+### Chrome, Edge and other Chromium browsers (130 or newer)
 
 1. `pnpm install && pnpm build` (or `pnpm build:edge` for Edge).
 2. Open `chrome://extensions` (Edge: `edge://extensions`) and turn on **Developer mode**.
@@ -77,11 +77,11 @@ Then open or reload messenger.com.
 
 ## Privacy
 
-Messenger Extension runs only on `https://www.messenger.com/*` and asks for one permission, `storage`. Settings and folders live in the browser's local extension storage. To list folder members and link chats that Messenger has not loaded yet, it stores the name and id of each chat you put in a folder, on this device only. What the folder list shows from other chats (last message, photo address) is kept in memory for the open tab and never stored. It makes no network requests, has no analytics, and reads no message history (only the visible chat list previews already rendered on the page). See [docs/PRIVACY.md](docs/PRIVACY.md).
+Messenger Extension runs only on `https://www.messenger.com/*` and asks for one permission, `storage`. Settings and folders live in the browser's local extension storage. To list folder members and link chats that Messenger has not loaded yet, it stores the name and id of each chat you put in a folder, on this device only. What the folder list shows from other chats (last message, photo address) is kept in memory for the open tab and never stored. It makes no extension-initiated network requests (the browser still loads Messenger's own avatar images when rendering folder rows), has no analytics, and reads no message history (only the visible chat list previews already rendered on the page). See [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Development
 
-Needs [Node.js](https://nodejs.org) 20+ and [pnpm](https://pnpm.io) 10+.
+Needs [Node.js](https://nodejs.org) 22.12+ and [pnpm](https://pnpm.io) 10+.
 
 ```sh
 pnpm install        # also generates WXT types
@@ -91,6 +91,7 @@ pnpm test:coverage  # run tests with V8 coverage thresholds
 pnpm check          # type-check Svelte and TypeScript
 pnpm build:all      # Chrome, Firefox and Edge builds in .output/
 pnpm zip:all        # store-ready zips in .output/
+pnpm verify:zips    # verify zip archives and manifest constraints
 pnpm icons          # re-render the icons with Blender (headless)
 ```
 
@@ -103,8 +104,8 @@ Built with [WXT](https://wxt.dev), [Svelte 5](https://svelte.dev) and TypeScript
 ## Known limits
 
 - A folder chat that Messenger has not drawn since the page opened shows its saved name and no preview until you scroll past it once or it gets a new message. Its photo, preview and unread dot then fill in.
-- The collapse animation needs the View Transitions API (Chrome and Edge 111+, Firefox 144+). Older browsers switch instantly.
-- Messenger changes its page often. The extension avoids its generated class names, but a large redesign can still break it. Please [open an issue](../../issues) if something looks off.
+- The collapse animation needs the View Transitions API with `view-transition-class` (Chrome and Edge 125+, Firefox 144+). Older browsers switch instantly.
+- Messenger changes its page often. The extension avoids its generated class names, but a large redesign can still break it. Please [open an issue](https://github.com/VoxDroid/Messenger-Extension/issues) if something looks off.
 - The hover card shows what Messenger put in the row. For a very long message Messenger may already have shortened it.
 - Only messenger.com is supported, not the Messages page on facebook.com.
 

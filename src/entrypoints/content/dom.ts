@@ -9,7 +9,7 @@
  * Every write is skipped when the value is already right, so running scan()
  * again from a MutationObserver settles after one pass instead of looping.
  */
-import { initials, threadIdFromHref } from '@/lib/text';
+import { initials, MESSENGER_HOSTS, threadIdFromHref } from '@/lib/text';
 
 export const A = {
   nav: 'data-mce-nav',
@@ -87,6 +87,21 @@ export function findThreadList(doc: Document = document): HTMLElement | null {
   return null;
 }
 
+/**
+ * Find the sidebar navigation even when Messenger's search yields zero chat rows,
+ * by falling back to a previously tagged nav or a navigation holding a search box.
+ */
+export function findNav(doc: Document = document): HTMLElement | null {
+  const active = findThreadList(doc);
+  if (active) return active;
+  const tagged = doc.querySelector<HTMLElement>(`[${A.nav}]`);
+  if (tagged?.isConnected) return tagged;
+  for (const nav of doc.querySelectorAll<HTMLElement>('[role="navigation"]')) {
+    if (findSearchInput(nav)) return nav;
+  }
+  return null;
+}
+
 /** Text as shown, with emoji images turned back into their alt text. */
 export function visibleText(el: Element): string {
   let out = '';
@@ -108,12 +123,26 @@ function nameElement(link: HTMLAnchorElement): HTMLElement | null {
   return link.querySelector<HTMLElement>('span[dir="auto"]');
 }
 
-/** Group chats carry a hidden "Group chat: …" label next to an aria-hidden visible copy. */
+/**
+ * Group chats carry a hidden "Group chat: …" label next to an aria-hidden
+ * visible copy. Ignore inline aria-hidden spans (such as verified badges or
+ * emoji icons) that sit beside sibling text nodes in the same parent.
+ */
 export function chatName(link: HTMLAnchorElement): string {
   const el = nameElement(link);
   if (!el) return '';
-  const visible = el.querySelector('span[aria-hidden="true"]') ?? el;
-  return visibleText(visible);
+  const hidden = el.querySelector<HTMLElement>('span[aria-hidden="true"]');
+  if (hidden) {
+    const parent = hidden.parentElement;
+    const hasSiblingText =
+      parent != null &&
+      Array.from(parent.childNodes).some(
+        (n) => n !== hidden && n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim().length > 0,
+      );
+    const text = visibleText(hidden);
+    if (text && !hasSiblingText) return text;
+  }
+  return visibleText(el);
 }
 
 /** Child of `ancestor` on the path down to `el`. */
@@ -148,12 +177,19 @@ function findListHost(nav: HTMLElement, grid: Element): HTMLElement {
 }
 
 export function safeThreadPath(href: string | null, threadId: string): string {
+  const fallback = `/t/${encodeURIComponent(threadId)}/`;
   if (href) {
     const trimmed = href.trim();
     if (trimmed && !trimmed.startsWith('//')) {
       try {
         const parsed = new URL(trimmed, 'https://www.messenger.com');
-        if (parsed.pathname.startsWith('/') && !parsed.pathname.startsWith('//')) {
+        if (
+          (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+          MESSENGER_HOSTS.has(parsed.hostname.toLowerCase()) &&
+          parsed.pathname.startsWith('/') &&
+          !parsed.pathname.startsWith('//') &&
+          threadIdFromHref(parsed.pathname) === threadId
+        ) {
           return parsed.pathname;
         }
       } catch {
@@ -161,14 +197,33 @@ export function safeThreadPath(href: string | null, threadId: string): string {
       }
     }
   }
-  return `/t/${threadId}/`;
+  return fallback;
+}
+
+/** Find the avatar wrapper inside a row link, with a structural fallback if Meta renames its telemetry attribute. */
+function findAvatar(link: HTMLAnchorElement, nameEl: HTMLElement): HTMLElement | null {
+  const telemetry = link.querySelector<HTMLElement>('[data-visualcompletion="ignore-dynamic"]');
+  if (telemetry) return telemetry;
+  const media = Array.from(link.querySelectorAll<Element>('img, svg image, video')).find(
+    (el) => !nameEl.contains(el) && !el.closest(`[${A.own}]`),
+  );
+  if (!media) return null;
+  let node: HTMLElement | null = media.parentElement;
+  while (node && node.parentElement && node.parentElement !== link && !node.parentElement.contains(nameEl)) {
+    if (node.parentElement.children.length > 1 && node.querySelector('img, svg image, video')) {
+      break;
+    }
+    node = node.parentElement;
+  }
+  return node && !node.contains(nameEl) ? node : null;
 }
 
 /** Tag the avatar, text and side columns of one row. Returns whether the row is unread. */
 function tagColumns(link: HTMLAnchorElement, name: string): boolean {
-  const avatar = link.querySelector<HTMLElement>('[data-visualcompletion="ignore-dynamic"]');
   const nameEl = nameElement(link);
-  if (!avatar || !nameEl) return false;
+  if (!nameEl) return false;
+  const avatar = findAvatar(link, nameEl);
+  if (!avatar) return false;
 
   // Climb from the avatar until the next parent also holds the name: that parent is the row's flex line.
   let avatarCol: HTMLElement = avatar;
@@ -220,25 +275,40 @@ export interface ScanOptions {
   labels?: boolean;
 }
 
+/** Resolve the row's item container without collapsing sectioned lists (Pinned/Communities/Chats). */
+function containerForRow(rowEl: HTMLElement, allRows: HTMLElement[]): Element | null {
+  const section = rowEl.closest('[role="grid"], [role="list"]');
+  const peers = section ? allRows.filter((r) => r.closest('[role="grid"], [role="list"]') === section) : allRows;
+  if (peers.length <= 1) return rowEl.parentElement;
+  return peers.slice(1).reduce<Element | null>((acc, el) => (acc ? commonAncestor(acc, el) : null), peers[0]!);
+}
+
 /** Find the chat list and tag everything. Safe to call as often as needed. */
 export function scan(doc: Document = document, options: ScanOptions = {}): ScanResult {
-  const nav = findThreadList(doc);
+  const nav = findNav(doc);
   if (!nav) return { nav: null, listHost: null, rows: [] };
   setAttr(nav, A.nav, '');
 
-  const links = Array.from(nav.querySelectorAll<HTMLAnchorElement>(ROW_LINK));
-  const rowEls = links.map((l) => l.closest<HTMLElement>('[role="row"]')!);
-
-  // The list container is the closest element holding every row; its children are the items.
-  let container: Element | null = rowEls[0]?.parentElement ?? null;
-  if (rowEls.length > 1) {
-    container = rowEls.slice(1).reduce<Element | null>((acc, el) => (acc ? commonAncestor(acc, el) : null), rowEls[0]!);
+  // Filter links by valid threadId BEFORE computing row containers.
+  const validEntries: { link: HTMLAnchorElement; threadId: string; rowEl: HTMLElement }[] = [];
+  for (const link of nav.querySelectorAll<HTMLAnchorElement>(ROW_LINK)) {
+    const threadId = threadIdFromHref(link.getAttribute('href'));
+    const rowEl = link.closest<HTMLElement>('[role="row"]');
+    if (!threadId || !rowEl) continue;
+    validEntries.push({ link, threadId, rowEl });
   }
 
-  // The list host is the outermost wrapper of the grid that holds no header parts (title, search).
-  // Its siblings are the header chrome that the collapsed dock hides.
-  const rawGrid = links[0]?.closest('[role="grid"]');
-  const grid = (rawGrid && nav.contains(rawGrid) ? rawGrid : null) ?? container;
+  const rowEls = validEntries.map((e) => e.rowEl);
+  const firstLink = validEntries[0]?.link;
+  const rawGrid = firstLink?.closest('[role="grid"]');
+  const fallbackContainer =
+    rowEls.length > 1
+      ? rowEls.slice(1).reduce<Element | null>((acc, el) => (acc ? commonAncestor(acc, el) : null), rowEls[0]!)
+      : (rowEls[0]?.parentElement ?? null);
+  const grid =
+    (rawGrid && nav.contains(rawGrid) ? rawGrid : null) ??
+    fallbackContainer ??
+    nav.querySelector<HTMLElement>(`[${A.listHost}]`);
   const listHost = grid ? findListHost(nav, grid) : null;
   if (listHost?.parentElement) {
     for (const child of Array.from(listHost.parentElement.children)) {
@@ -249,11 +319,9 @@ export function scan(doc: Document = document, options: ScanOptions = {}): ScanR
   }
 
   const rows: ChatRow[] = [];
-  links.forEach((link, i) => {
-    const threadId = threadIdFromHref(link.getAttribute('href'));
-    const rowEl = rowEls[i]!;
+  for (const { link, threadId, rowEl } of validEntries) {
+    const container = containerForRow(rowEl, rowEls);
     const item = (container && container !== rowEl && childOn(container, rowEl)) || rowEl;
-    if (!threadId) return;
 
     // If a wrapper became the item after a second row appeared, clear stale attributes on the inner rowEl.
     if (item !== rowEl) {
@@ -287,7 +355,7 @@ export function scan(doc: Document = document, options: ScanOptions = {}): ScanR
     const { text, time, ago } = lastMessage(item);
     const path = safeThreadPath(link.getAttribute('href'), threadId);
     rows.push({ threadId, name, unread, text, time, ago, path, photos: photosOf(link), item, link });
-  });
+  }
 
   return { nav, listHost, rows };
 }
@@ -319,6 +387,8 @@ export function findHeaderButtons(nav: HTMLElement): { group: HTMLElement; templ
 export function cloneHeaderButton(template: HTMLElement, label: string, iconSvg: string, onClick: (el: HTMLElement) => void) {
   const wrapper = template.cloneNode(true) as HTMLElement;
   wrapper.setAttribute(A.own, '');
+  wrapper.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+  wrapper.removeAttribute('id');
   const button = wrapper.firstElementChild as HTMLElement | null;
   if (!button) return wrapper;
   for (const attr of ['aria-label', 'aria-current', 'href', 'aria-describedby', 'aria-expanded', 'aria-pressed', 'id']) {
@@ -355,8 +425,21 @@ export function cloneHeaderButton(template: HTMLElement, label: string, iconSvg:
     onClick(button);
   });
   button.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
+    if (e.repeat) return;
+    if (e.key === 'Enter') {
       e.preventDefault();
+      e.stopPropagation();
+      onClick(button);
+    } else if (e.key === ' ') {
+      // Prevent page scroll on keydown; activate on keyup like a native button.
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  });
+  button.addEventListener('keyup', (e) => {
+    if (e.key === ' ') {
+      e.preventDefault();
+      e.stopPropagation();
       onClick(button);
     }
   });
@@ -414,8 +497,16 @@ function lastMessage(item: Element): { text: string; time: string; ago: string }
 }
 
 /** Messenger's search box in the chat list header. */
-export function findSearchInput(nav: HTMLElement): HTMLInputElement | null {
-  return nav.querySelector<HTMLInputElement>('input[type="search"], [role="combobox"]');
+export function findSearchInput(nav: HTMLElement): HTMLElement | null {
+  return nav.querySelector<HTMLElement>('input[type="search"], [role="combobox"]');
+}
+
+/** Safely read text value from an input, textarea, or contenteditable combobox. */
+export function searchInputValue(input: HTMLElement): string {
+  if (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) {
+    return input.value;
+  }
+  return input.textContent?.trim() ?? '';
 }
 
 /**

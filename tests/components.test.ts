@@ -7,7 +7,7 @@ import FolderBar from '../src/entrypoints/content/FolderBar.svelte';
 import FolderList from '../src/entrypoints/content/FolderList.svelte';
 import HoverCard from '../src/entrypoints/content/HoverCard.svelte';
 import { ui } from '../src/entrypoints/content/state.svelte';
-import { DEFAULT_SETTINGS, activeFolderItem, foldersItem } from '../src/lib/storage';
+import { DEFAULT_SETTINGS, activeFolderItem, foldersItem, settingsItem } from '../src/lib/storage';
 
 let host: HTMLDivElement;
 
@@ -189,7 +189,7 @@ describe('FolderList.svelte', () => {
     expect(pushSpy).toHaveBeenCalledWith(history.state, '', `${location.origin}/e2ee/t/200/`);
 
     // Shift+right-click is ignored
-    rows[0]!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, shiftKey: true }));
+    rows[0]!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, shiftKey: true, button: 2, clientX: 40, clientY: 20 }));
     expect(ui.picker).toBeNull();
 
     // Right-click with 0,0 (keyboard context menu) uses bounding rect
@@ -306,14 +306,14 @@ describe('FolderBar.svelte', () => {
     flushSync();
 
     // Create folder inline (Escape cancels, Enter submits)
-    host.querySelector<HTMLButtonElement>('.add')!.click();
+    host.querySelector<HTMLButtonElement>('button[aria-label="New folder"]')!.click();
     flushSync();
     let input = host.querySelector<HTMLInputElement>('.tab-input')!;
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     flushSync();
     expect(host.querySelector('.tab-input')).toBeNull();
 
-    host.querySelector<HTMLButtonElement>('.add')!.click();
+    host.querySelector<HTMLButtonElement>('button[aria-label="New folder"]')!.click();
     flushSync();
     input = host.querySelector<HTMLInputElement>('.tab-input')!;
     input.value = 'Gaming';
@@ -442,6 +442,102 @@ describe('FolderBar.svelte', () => {
     ui.settings = { ...DEFAULT_SETTINGS, showFolders: false };
     flushSync();
     expect(ui.picker).toBeNull();
+
+    unmount(comp);
+  });
+});
+
+describe('FolderList & FolderBar keyboard, a11y, and inline confirm flows', () => {
+  it('supports FolderList keyboard focus hover and collapsed empty state', () => {
+    ui.settings = { ...DEFAULT_SETTINGS, collapsed: true, hoverPreview: true };
+    ui.folders = [{ id: 'f_empty', name: 'Empty', color: '#0866FF', threadIds: [] }];
+    ui.activeFolder = 'f_empty';
+    ui.panel = { x: 0, y: 0, width: 80, height: 400, start: 4, end: 4 };
+    const comp = mount(FolderList, { target: host });
+    flushSync();
+    expect(host.querySelector('.empty.compact')).not.toBeNull();
+
+    // Now switch to non-empty folder and trigger focusin / focusout
+    ui.folders = [{ id: 'f_one', name: 'One', color: '#0866FF', threadIds: ['100'] }];
+    ui.activeFolder = 'f_one';
+    ui.seen = {
+      '100': { threadId: '100', path: '/t/100/', name: 'Alice', text: 'Hi', ago: '1m', time: '1m', unread: false, photos: [] },
+    };
+    flushSync();
+    const row = host.querySelector<HTMLElement>('.row')!;
+    vi.spyOn(row, 'matches').mockReturnValue(true);
+    row.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    row.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    unmount(comp);
+  });
+
+  it('handles FolderBar tablist arrow/Home/End navigation, All tab click, keyboard folder menu, inline delete cancel & confirm, and Escape', async () => {
+    const folders = [
+      { id: 'f1', name: 'Work', color: '#0866FF', threadIds: ['100'] },
+      { id: 'f2', name: 'Friends', color: '#7B61FF', threadIds: [] },
+    ];
+    await foldersItem.setValue(folders);
+    await activeFolderItem.setValue('f1');
+    ui.settings = { ...DEFAULT_SETTINGS, collapsed: false, showFolders: true };
+    ui.folders = folders;
+    ui.activeFolder = 'f1';
+    ui.seen = { '100': { threadId: '100', path: '/t/100/', name: 'Alice', text: 'Hi', ago: '1m', time: '1m', unread: false, photos: [] } };
+
+    const comp = mount(FolderBar, { target: host });
+    flushSync();
+
+    const tabs = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    expect(tabs.length).toBe(3);
+
+    // ArrowRight, ArrowLeft, Home, End on tablist
+    tabs[0]!.focus();
+    tabs[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    tabs[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    tabs[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    tabs[2]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+
+    // Click "All" tab -> select(null)
+    tabs[0]!.click();
+    await tick();
+    expect(await activeFolderItem.getValue()).toBeNull();
+
+    // Open folder menu via keyboard (clientX=0, clientY=0), test Cancel then Confirm Delete
+    tabs[1]!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 0, clientY: 0 }));
+    flushSync();
+    const deleteBtn = host.querySelector<HTMLButtonElement>('.item.danger')!;
+    deleteBtn.click();
+    flushSync();
+    // Cancel
+    host.querySelector<HTMLButtonElement>('.btn.secondary')!.click();
+    flushSync();
+    expect((await foldersItem.getValue()).length).toBe(2);
+
+    // Click Delete again -> confirm Delete
+    host.querySelector<HTMLButtonElement>('.item.danger')!.click();
+    flushSync();
+    host.querySelector<HTMLButtonElement>('.btn.danger-solid')!.click();
+    await tick();
+    expect((await foldersItem.getValue()).map((f) => f.id)).toEqual(['f2']);
+
+    // Open folder menu on f2 and close with Escape (stops propagation)
+    const remainingTabs = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    remainingTabs[1]!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
+    flushSync();
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    document.dispatchEvent(esc);
+    flushSync();
+
+    // Collapsed rename expands dock
+    ui.settings = { ...DEFAULT_SETTINGS, collapsed: true, showFolders: true };
+    await settingsItem.setValue({ ...DEFAULT_SETTINGS, collapsed: true, showFolders: true });
+    flushSync();
+    const collapsedTabs = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    collapsedTabs[1]!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
+    flushSync();
+    const renameBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('.item')).find((b) => b.textContent?.trim() === 'Rename')!;
+    renameBtn.click();
+    await tick();
+    expect((await settingsItem.getValue()).collapsed).toBe(false);
 
     unmount(comp);
   });

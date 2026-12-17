@@ -202,4 +202,19 @@ describe('actions', () => {
     expect(el.hidePopover).toHaveBeenCalledTimes(1);
     hidePopover(undefined);
   });
+
+  it('skips full-page reload fallback when [role=main] mutates even if document.title stays unchanged', async () => {
+    document.body.innerHTML = '<div role="main"><div>Old thread</div></div>';
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
+    vi.useFakeTimers();
+    try {
+      openChat('55555', '/t/55555/');
+      document.querySelector('[role="main"]')!.appendChild(document.createElement('div'));
+      await Promise.resolve();
+      vi.advanceTimersByTime(1600);
+      expect(assign).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
