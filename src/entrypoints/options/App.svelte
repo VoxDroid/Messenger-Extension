@@ -4,7 +4,10 @@
   here: privacy options, the initials style, folder management and backup.
 -->
 <script lang="ts">
+  import { flip } from 'svelte/animate';
+  import { slide } from 'svelte/transition';
   import Switch from '@/components/Switch.svelte';
+  import { ms, spring } from '@/lib/motion';
   import {
     createFolder,
     deleteFolder,
@@ -245,7 +248,7 @@
         </div>
 
         {#if settings.initialsStyle === 'custom'}
-          <div class="custom-color">
+          <div class="custom-color" transition:slide={{ duration: ms(420), easing: spring }}>
             <div class="swatches" role="group" aria-label="Initials color">
               {#each PALETTE as color (color)}
                 <button
@@ -283,7 +286,12 @@
     <h2>Folders</h2>
     <div class="card">
       {#each folders as folder, i (folder.id)}
-        <div class="folder" class:open={openFolder === folder.id}>
+        <div
+          class="folder"
+          class:open={openFolder === folder.id}
+          animate:flip={{ duration: ms(480), easing: spring }}
+          transition:slide={{ duration: ms(380), easing: spring }}
+        >
           <button class="row" aria-expanded={openFolder === folder.id} onclick={() => (openFolder = openFolder === folder.id ? null : folder.id)}>
             <span class="folder-avatar" style:background={folder.color} style:color={textOn(folder.color)} aria-hidden="true">
               {initials(folder.name, 1)}
@@ -296,7 +304,7 @@
           </button>
 
           {#if openFolder === folder.id}
-            <div class="details">
+            <div class="details" transition:slide={{ duration: ms(420), easing: spring }}>
               {#if editing === folder.id}
                 <input
                   class="field"
@@ -547,6 +555,25 @@
     padding: 10px 0 8px;
     border-radius: 8px;
     cursor: pointer;
+    transition:
+      background-color 0.25s var(--mce-smooth),
+      color 0.25s var(--mce-smooth),
+      transform 0.45s var(--mce-spring);
+  }
+
+  .style:active {
+    transform: scale(0.95);
+    transition-duration: 0.12s;
+  }
+
+  .style.picked .avatar {
+    animation: picked 0.5s var(--mce-spring);
+  }
+
+  @keyframes picked {
+    from {
+      transform: scale(0.86);
+    }
   }
 
   .style:hover {
@@ -675,7 +702,7 @@
   .chevron {
     flex: none;
     color: var(--secondary-icon);
-    transition: transform 0.15s;
+    transition: transform 0.5s var(--mce-spring);
   }
 
   .folder.open .chevron {
@@ -701,6 +728,18 @@
     border: 0;
     border-radius: 50%;
     cursor: pointer;
+    transition:
+      box-shadow 0.3s var(--mce-smooth),
+      transform 0.45s var(--mce-spring);
+  }
+
+  .swatch:hover {
+    transform: scale(1.12);
+  }
+
+  .swatch:active {
+    transform: scale(0.92);
+    transition-duration: 0.12s;
   }
 
   .swatch.picked {
@@ -727,6 +766,14 @@
     font-weight: 600;
     text-decoration: none;
     cursor: pointer;
+    transition:
+      background-color 0.2s var(--mce-smooth),
+      transform 0.4s var(--mce-spring);
+  }
+
+  .btn:active:not(:disabled) {
+    transform: scale(0.96);
+    transition-duration: 0.12s;
   }
 
   .btn.small {

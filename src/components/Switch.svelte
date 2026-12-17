@@ -80,7 +80,7 @@
     height: 20px;
     border-radius: 10px;
     background: var(--disabled-icon, #bcc0c4);
-    transition: background-color 0.12s;
+    transition: background-color 0.3s var(--mce-smooth, ease);
   }
 
   .thumb {
@@ -91,7 +91,19 @@
     height: 16px;
     border-radius: 50%;
     background: #fff;
-    transition: transform 0.12s;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+    transition:
+      transform 0.5s var(--mce-spring, ease),
+      width 0.3s var(--mce-spring, ease);
+  }
+
+  /* Pressed, the thumb stretches toward where it will go, like a native switch. */
+  :active > input + .track .thumb {
+    width: 20px;
+  }
+
+  :active > input:checked + .track .thumb {
+    transform: translateX(12px);
   }
 
   input:checked + .track {

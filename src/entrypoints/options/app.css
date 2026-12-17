@@ -4,6 +4,9 @@
  * The shared Switch component reads the same names as it does inside Messenger.
  */
 :root {
+  /* The same springs as the in-page UI (src/lib/motion.ts). */
+  --mce-spring: linear(0, 0.0211, 0.0745, 0.1479, 0.2321, 0.3204, 0.408, 0.4917, 0.5693, 0.6397, 0.7023, 0.7571, 0.8044, 0.8446, 0.8784, 0.9064, 0.9294, 0.9479, 0.9627, 0.9744, 0.9834, 0.9902, 0.9953, 0.999, 1.0016, 1.0033, 1.0043, 1.0048, 1.005, 1.0049, 1.0047, 1.0043, 1.0039, 1.0035, 1.003, 1.0026, 1.0022, 1.0019, 1.0015, 1.0013, 1);
+  --mce-smooth: linear(0, 0.0344, 0.1144, 0.2149, 0.3207, 0.4227, 0.5163, 0.5992, 0.671, 0.7319, 0.783, 0.8253, 0.86, 0.8883, 0.9112, 0.9297, 0.9444, 0.9562, 0.9656, 0.973, 0.9789, 0.9835, 0.9871, 0.99, 0.9922, 0.9939, 0.9953, 0.9964, 0.9972, 0.9978, 0.9983, 0.9987, 1);
   color-scheme: light dark;
   --web-wash: #f5f5f5;
   --card-background: #ffffff;
@@ -72,4 +75,13 @@ input,
 select {
   font: inherit;
   color: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
 }
