@@ -1,5 +1,5 @@
 {
-  "name": "chatdock-for-messenger",
+  "name": "messenger-extension",
   "version": "0.1.0",
   "private": true,
   "description": "Collapse the Messenger chat list into an icon dock, hide chat photos for privacy, and sort chats into folders.",

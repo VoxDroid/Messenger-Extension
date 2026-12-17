@@ -5,13 +5,13 @@ export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-svelte'],
   manifest: ({ browser }) => ({
-    name: 'ChatDock for Messenger',
-    short_name: 'ChatDock',
+    name: 'Messenger Extension',
+    short_name: 'Messenger Ext',
     description:
-      'Collapse the Messenger chat list into an icon dock, hide chat photos for privacy, and sort chats into folders.',
+      'Collapse the Messenger chat list into a dock of chat photos, hide photos behind initials, read last messages on hover and sort chats into folders.',
     permissions: ['storage'],
-    // No popup: the toolbar icon opens ChatDock's menu inside Messenger (background.ts).
-    action: { default_title: 'ChatDock for Messenger' },
+    // No popup: the controls sit on messenger.com, and the toolbar icon opens the settings page (background.ts).
+    action: { default_title: 'Messenger Extension settings' },
     commands: {
       'toggle-collapse': {
         suggested_key: { default: 'Alt+Shift+C' },
@@ -26,8 +26,8 @@ export default defineConfig({
       ? {
           browser_specific_settings: {
             gecko: {
-              id: 'chatdock@messenger-extension',
-              // 125: first version with the Popover API used by ChatDock's menus.
+              id: 'messenger-extension@voxdroid',
+              // 125: first version with the Popover API used by the in-page menus.
               strict_min_version: '125.0',
               data_collection_permissions: { required: ['none'] },
             },

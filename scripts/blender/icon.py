@@ -1,5 +1,5 @@
 """
-Renders the ChatDock icon with Blender in background mode.
+Renders the Messenger Extension icon with Blender in background mode.
 
     blender --background --factory-startup --python scripts/blender/icon.py -- <out_dir> [--samples N] [--master FILE] [--preview FILE]
 
@@ -26,7 +26,7 @@ SAMPLES = int(argv[argv.index("--samples") + 1]) if "--samples" in argv else 96
 MASTER_PATH = (
     os.path.abspath(argv[argv.index("--master") + 1])
     if "--master" in argv
-    else os.path.join(tempfile.gettempdir(), "chatdock-icon-master.png")
+    else os.path.join(tempfile.gettempdir(), "messenger-extension-icon-master.png")
 )
 PREVIEW_PATH = os.path.abspath(argv[argv.index("--preview") + 1]) if "--preview" in argv else None
 MASTER = 1024
