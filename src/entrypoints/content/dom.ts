@@ -9,7 +9,7 @@
  * Every write is skipped when the value is already right, so running scan()
  * again from a MutationObserver settles after one pass instead of looping.
  */
-import { colorFor, initials, threadIdFromHref } from '@/lib/text';
+import { initials, threadIdFromHref } from '@/lib/text';
 
 export const A = {
   nav: 'data-mce-nav',
@@ -27,14 +27,14 @@ export const A = {
   name: 'data-mce-name',
   preview: 'data-mce-preview',
   initials: 'data-mce-initials',
-  folderBtn: 'data-mce-folder-btn',
+  labelled: 'data-mce-labelled',
   own: 'data-mce-own',
 } as const;
 
 const ROW_LINK = '[role="row"] a[href*="/t/"]';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-/** Parse one of ChatDock's built-in SVG icons (static strings, never page data). */
+/** Parse one of the extension's built-in SVG icons (static strings, never page data). */
 export function parseSvg(markup: string): SVGSVGElement {
   const withNs = markup.includes('xmlns=') ? markup : markup.replace('<svg', `<svg xmlns="${SVG_NS}"`);
   const doc = new DOMParser().parseFromString(withNs, 'image/svg+xml');
@@ -177,14 +177,19 @@ function tagColumns(link: HTMLAnchorElement, name: string): boolean {
   }
   const text = initials(name);
   if (badge.textContent !== text) badge.textContent = text;
-  const bg = colorFor(name);
-  if (badge.style.getPropertyValue('--mce-badge') !== bg) badge.style.setProperty('--mce-badge', bg);
 
   return unread;
 }
 
+export interface ScanOptions {
+  /** Put the chat name in each link's title (a native tooltip). */
+  titles?: boolean;
+  /** Name each link for screen readers; needed while the dock hides the visible name. */
+  labels?: boolean;
+}
+
 /** Find the chat list and tag everything. Safe to call as often as needed. */
-export function scan(doc: Document = document): ScanResult {
+export function scan(doc: Document = document, options: ScanOptions = {}): ScanResult {
   const nav = findThreadList(doc);
   if (!nav) return { nav: null, listHost: null, rows: [] };
   setAttr(nav, A.nav, '');
@@ -220,7 +225,18 @@ export function scan(doc: Document = document): ScanResult {
     const name = chatName(link);
     setAttr(item, A.item, '');
     setAttr(item, A.thread, threadId);
-    if (name && link.title !== name) link.title = name;
+    if (options.labels && name) {
+      setAttr(link, 'aria-label', name);
+      setAttr(link, A.labelled, '');
+    } else if (link.hasAttribute(A.labelled)) {
+      link.removeAttribute('aria-label');
+      link.removeAttribute(A.labelled);
+    }
+    const title = options.titles ? name : '';
+    if (link.title !== title) {
+      if (title) link.title = title;
+      else link.removeAttribute('title');
+    }
 
     // The second gridcell holds Messenger's "More options" button.
     const cells = rowEl.querySelectorAll(':scope > [role="gridcell"], :scope > * > [role="gridcell"]');
@@ -236,7 +252,7 @@ export function scan(doc: Document = document): ScanResult {
 
 /**
  * The round button next to "Chats" (Messenger's new-message button) and the
- * group it sits in. ChatDock copies that button so its own buttons get exactly
+ * group it sits in. The extension copies that button so its own buttons get exactly
  * Messenger's look, in both themes, even after Messenger restyles it.
  */
 export function findHeaderButtons(nav: HTMLElement): { group: HTMLElement; template: HTMLElement } | null {
@@ -329,37 +345,36 @@ export function applyFilter(rows: ChatRow[], visible: Set<string> | null) {
   }
 }
 
-/** Put a folder button on each row (hover to see it). Clicks go to `onClick`. */
-export function ensureFolderButtons(
-  rows: ChatRow[],
-  label: string,
-  onClick: (threadId: string, button: HTMLElement) => void,
-) {
-  for (const row of rows) {
-    let btn = row.item.querySelector<HTMLButtonElement>(`:scope > [${A.folderBtn}]`);
-    if (!btn) {
-      btn = document.createElement('button');
-      btn.type = 'button';
-      btn.setAttribute(A.folderBtn, '');
-      btn.setAttribute(A.own, '');
-      btn.append(
-        parseSvg(
-          '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3 5.5A1.5 1.5 0 0 1 4.5 4h3.6l1.6 1.6h5.8A1.5 1.5 0 0 1 17 7.1v7.4a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5z"/></svg>',
-        ),
-      );
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        // Read the id at click time: Messenger may reuse a row element for another chat.
-        const button = e.currentTarget as HTMLElement;
-        const id = button.closest(`[${A.item}]`)?.getAttribute(A.thread);
-        if (id) onClick(id, button);
-      });
-      row.item.append(btn);
-    }
-    if (btn.getAttribute('aria-label') !== label) {
-      btn.setAttribute('aria-label', label);
-      btn.title = label;
-    }
-  }
+/** The chat row an event happened on, if any. */
+export function itemAt(target: EventTarget | null): HTMLElement | null {
+  const el = target instanceof Element ? target : null;
+  const item = el?.closest<HTMLElement>(`[${A.item}]`);
+  return item?.hasAttribute(A.thread) ? item : null;
+}
+
+export interface Preview {
+  threadId: string;
+  name: string;
+  /** The whole last-message text Messenger put in the row (it only cuts it short with CSS). */
+  text: string;
+  /** Messenger's own label for the time, such as "19 hours ago". */
+  time: string;
+  unread: boolean;
+}
+
+export function previewOf(item: HTMLElement): Preview | null {
+  const threadId = item.getAttribute(A.thread);
+  const link = item.querySelector<HTMLAnchorElement>('a[href*="/t/"]');
+  if (!threadId || !link) return null;
+  const line = item.querySelector(`[${A.preview}]`);
+  // The message is the first span[dir=auto] of the line; screen-reader labels such as "Unread message:" sit outside it.
+  const message = line?.querySelector('span[dir="auto"]');
+  const abbr = line?.querySelector('abbr');
+  return {
+    threadId,
+    name: chatName(link),
+    text: message ? visibleText(message) : '',
+    time: abbr?.getAttribute('aria-label') ?? abbr?.textContent ?? '',
+    unread: item.hasAttribute(A.unread),
+  };
 }

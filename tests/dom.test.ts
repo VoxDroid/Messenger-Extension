@@ -4,9 +4,10 @@ import {
   A,
   applyFilter,
   cloneHeaderButton,
-  ensureFolderButtons,
   findHeaderButtons,
   findThreadList,
+  itemAt,
+  previewOf,
   scan,
   setButtonIcon,
 } from '../src/entrypoints/content/dom';
@@ -83,16 +84,42 @@ describe('applyFilter', () => {
   });
 });
 
-describe('ensureFolderButtons', () => {
-  it('adds one button per row and reports the thread id on click', () => {
+describe('hover preview', () => {
+  it('finds the chat row an event happened on', () => {
     const { rows } = scan();
-    const onClick = vi.fn();
-    ensureFolderButtons(rows, 'Add to folder', onClick);
-    ensureFolderButtons(rows, 'Add to folder', onClick);
-    const buttons = document.querySelectorAll<HTMLButtonElement>(`[${A.folderBtn}]`);
-    expect(buttons).toHaveLength(4);
-    buttons[2]!.click();
-    expect(onClick).toHaveBeenCalledWith('2001', buttons[2]);
+    const inner = rows[1]!.link.querySelector('span')!;
+    expect(itemAt(inner)).toBe(rows[1]!.item);
+    expect(itemAt(document.body)).toBeNull();
+  });
+
+  it('reads the name, whole last message, time and unread state', () => {
+    const { rows } = scan();
+    expect(previewOf(rows[1]!.item)).toEqual({
+      threadId: '1002',
+      name: 'Study Group 4B',
+      text: 'Ana: see you',
+      time: 'a day ago',
+      unread: true,
+    });
+    expect(previewOf(rows[2]!.item)).toMatchObject({ threadId: '2001', text: 'You: ok', unread: false });
+  });
+
+  it('puts chat names in link titles only when asked', () => {
+    scan(document, { titles: true });
+    const { rows } = scan(document, { titles: true });
+    expect(rows[0]!.link.title).toBe(rows[0]!.name);
+    scan(document);
+    expect(rows[0]!.link.hasAttribute('title')).toBe(false);
+  });
+
+  it('names links for screen readers only while asked, and removes only its own labels', () => {
+    const { rows } = scan(document, { labels: true });
+    expect(rows[0]!.link.getAttribute('aria-label')).toBe(rows[0]!.name);
+    rows[1]!.link.setAttribute('aria-label', 'Messenger label');
+    rows[1]!.link.removeAttribute(A.labelled);
+    scan(document);
+    expect(rows[0]!.link.hasAttribute('aria-label')).toBe(false);
+    expect(rows[1]!.link.getAttribute('aria-label')).toBe('Messenger label');
   });
 });
 
@@ -108,10 +135,10 @@ describe('header buttons', () => {
     const { nav } = scan();
     const { template } = findHeaderButtons(nav!)!;
     const onClick = vi.fn();
-    const copy = cloneHeaderButton(template, 'ChatDock', '<svg viewBox="0 0 20 20"><circle r="2"></circle></svg>', onClick);
+    const copy = cloneHeaderButton(template, 'Hide chat photos', '<svg viewBox="0 0 20 20"><circle r="2"></circle></svg>', onClick);
     const button = copy.firstElementChild as HTMLElement;
     expect(copy.hasAttribute(A.own)).toBe(true);
-    expect(button.getAttribute('aria-label')).toBe('ChatDock');
+    expect(button.getAttribute('aria-label')).toBe('Hide chat photos');
     expect(button.className).toBe('x1 x2');
     const svg = button.querySelector('svg')!;
     expect(svg.querySelector('circle')).not.toBeNull();
