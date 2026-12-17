@@ -1,8 +1,8 @@
 /*
  * Styles injected into messenger.com. They only target the data-mce-*
- * attributes that dom.ts sets, and the html-level switches index.ts sets:
- *   data-mce-collapsed, data-mce-privacy, data-mce-blur-names,
- *   data-mce-blur-previews, data-mce-folders
+ * attributes that dom.ts sets, and the switches index.ts sets on <html>:
+ *   data-mce-collapsed, data-mce-privacy, data-mce-initials-style,
+ *   data-mce-blur-names, data-mce-blur-previews, data-mce-folders
  * Colors come from Messenger's own theme variables, so light and dark both work.
  */
 
@@ -20,24 +20,35 @@
   display: none;
 }
 
-/* ---------- ChatDock's header buttons ---------- */
+/* The chat whose folder menu is open keeps its hover color, like Messenger's own "…" menu. */
+[data-mce-item][data-mce-menu-open] a[role='link'] {
+  background-color: var(--hover-overlay, rgb(0 0 0 / 0.05)) !important;
+}
 
-/* Expanded: the copied buttons join Messenger's own button row. */
+/* ---------- Buttons added to the "Chats" header ---------- */
+
+/* Expanded: the copied buttons join Messenger's own row, 12px apart like Messenger's. */
 [data-mce-buttons] {
   display: contents;
 }
 
-/* Collapsed: the header is hidden, so the buttons stack on top of the dock. */
-html[data-mce-collapsed] [data-mce-buttons] {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 0 8px;
+/*
+ * The copied wrapper is display: contents, so the spacing goes on the button
+ * itself, as Messenger does on its Facebook button. Messenger's atomic classes
+ * use doubled selectors, hence !important on its elements.
+ */
+[data-mce-buttons] > * > * {
+  margin-inline-end: 12px !important;
 }
 
-html[data-mce-collapsed] [data-mce-buttons] > * {
-  margin: 0 !important;
+/* A switched-on button (photos hidden) uses Messenger's selected-tab colors. */
+[data-mce-buttons] [data-mce-on] {
+  background-color: var(--primary-deemphasized-button-background, #ebf5ff) !important;
+}
+
+[data-mce-buttons] [data-mce-on] svg {
+  color: var(--primary-deemphasized-button-text, #0064d1) !important;
+  fill: currentColor !important;
 }
 
 /* ---------- Collapsed dock ---------- */
@@ -52,26 +63,60 @@ html[data-mce-collapsed] [data-mce-nav] {
 html[data-mce-collapsed] [data-mce-nav] [data-mce-chrome],
 html[data-mce-collapsed] [data-mce-text-col],
 html[data-mce-collapsed] [data-mce-side-col],
-html[data-mce-collapsed] [data-mce-options],
-html[data-mce-collapsed] [data-mce-folder-btn] {
+html[data-mce-collapsed] [data-mce-options] {
   display: none !important;
+}
+
+/* The header is hidden, so the buttons stack at the top of the dock. */
+html[data-mce-collapsed] [data-mce-buttons] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0 8px;
+}
+
+html[data-mce-collapsed] [data-mce-buttons] > * > * {
+  margin: 0 !important;
+}
+
+/* Scrolling still works with the wheel; the scrollbar would cover the photos. */
+html[data-mce-collapsed] [data-mce-nav],
+html[data-mce-collapsed] [data-mce-nav] * {
+  scrollbar-width: none !important;
+}
+
+html[data-mce-collapsed] [data-mce-nav] ::-webkit-scrollbar {
+  display: none;
 }
 
 html[data-mce-collapsed] [data-mce-list-host] {
   overflow-x: hidden !important;
 }
 
+/* Center each photo in the dock: drop the row's side padding and keep the photo at full size. */
+html[data-mce-collapsed] [data-mce-item],
+html[data-mce-collapsed] [data-mce-item] [role='row'] {
+  padding-inline: 0 !important;
+}
+
+html[data-mce-collapsed] [data-mce-item] a[role='link'] {
+  margin-inline: 8px !important;
+}
+
 html[data-mce-collapsed] [data-mce-avatar-col] {
-  position: relative;
+  position: relative !important;
+  flex: none !important;
   margin-inline: auto !important;
+  padding-inline: 0 !important;
 }
 
 /* Unread chats get Messenger's blue dot on the photo, since the side column is hidden. */
 html[data-mce-collapsed] [data-mce-item][data-mce-unread] [data-mce-avatar-col]::after {
   content: '';
   position: absolute;
-  top: 0;
-  inset-inline-end: 0;
+  top: 2px;
+  inset-inline-end: -2px;
   z-index: 2;
   width: 12px;
   height: 12px;
@@ -84,11 +129,7 @@ html[data-mce-collapsed] [data-mce-item][data-mce-unread] [data-mce-avatar-col]:
 /* ---------- Privacy: initials instead of photos ---------- */
 
 html[data-mce-privacy] [data-mce-avatar] {
-  position: relative;
-}
-
-html[data-mce-privacy] [data-mce-avatar] :is(img, image, video) {
-  visibility: hidden !important;
+  position: relative !important;
 }
 
 html[data-mce-privacy] [data-mce-initials] {
@@ -99,11 +140,47 @@ html[data-mce-privacy] [data-mce-initials] {
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: var(--mce-badge, #0866ff);
-  color: #fff;
-  font: 600 19px/1 inherit;
+  /* Messenger's own font, size and weight for a 56px avatar. */
+  font-family: inherit;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.01em;
   pointer-events: none;
   user-select: none;
+}
+
+/* Solid styles hide the photo underneath. */
+html[data-mce-privacy]:not([data-mce-initials-style='glass']) [data-mce-avatar] :is(img, image, video) {
+  visibility: hidden !important;
+}
+
+/* Glass: frosted glass over the photo; only its colors show through. */
+html[data-mce-privacy][data-mce-initials-style='glass'] [data-mce-initials] {
+  background: rgb(255 255 255 / 0.14);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4) brightness(0.8);
+  backdrop-filter: blur(16px) saturate(1.4) brightness(0.8);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
+  color: #fff;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+}
+
+/* Grey: like Messenger's default profile picture, in either theme. */
+html[data-mce-privacy][data-mce-initials-style='neutral'] [data-mce-initials] {
+  background: color-mix(in srgb, var(--primary-text, #050505) 12%, var(--messenger-card-background, #fff));
+  color: var(--secondary-text, #65676b);
+}
+
+/* Blue: Messenger's selected-tab blue. */
+html[data-mce-privacy][data-mce-initials-style='accent'] [data-mce-initials] {
+  background: var(--primary-deemphasized-button-background, #ebf5ff);
+  color: var(--primary-deemphasized-button-text, #0064d1);
+}
+
+/* Custom: one color picked in the extension's settings. */
+html[data-mce-privacy][data-mce-initials-style='custom'] [data-mce-initials] {
+  background: var(--mce-initials-bg, #0866ff);
+  color: var(--mce-initials-fg, #fff);
 }
 
 /* ---------- Privacy: blur names and previews until hovered ---------- */
@@ -119,36 +196,4 @@ html[data-mce-blur-previews] [data-mce-item]:hover [data-mce-preview],
 html[data-mce-blur-names] [data-mce-item]:focus-within [data-mce-name],
 html[data-mce-blur-previews] [data-mce-item]:focus-within [data-mce-preview] {
   filter: none;
-}
-
-/* ---------- Folder button on each chat row ---------- */
-
-[data-mce-folder-btn] {
-  position: absolute;
-  top: 50%;
-  inset-inline-end: 56px;
-  z-index: 3;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 1px solid var(--media-inner-border, rgb(0 0 0 / 0.1));
-  border-radius: 50%;
-  background: var(--popover-background, #fff);
-  color: var(--secondary-icon, #65676b);
-  box-shadow: 0 2px 6px var(--shadow-2, rgb(0 0 0 / 0.2));
-  cursor: pointer;
-  transform: translateY(-50%);
-}
-
-[data-mce-folder-btn]:hover {
-  color: var(--accent, #0866ff);
-}
-
-html[data-mce-folders] [data-mce-item]:hover [data-mce-folder-btn],
-html[data-mce-folders] [data-mce-folder-btn]:focus-visible,
-html[data-mce-folders] [data-mce-folder-btn][aria-expanded='true'] {
-  display: flex;
 }

@@ -1,10 +1,11 @@
 /**
  * Shared reactive state between the content script (index.ts) and the
- * in-page UI (FolderBar.svelte, Menu.svelte). Storage is the source of truth;
- * index.ts copies storage changes in here.
+ * in-page UI (FolderBar.svelte, HoverCard.svelte). Storage is the source of
+ * truth; index.ts copies storage changes in here.
  */
 import type { Folder } from '@/lib/folders';
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/storage';
+import type { Preview } from './dom';
 
 export interface RowInfo {
   threadId: string;
@@ -12,15 +13,17 @@ export interface RowInfo {
   unread: boolean;
 }
 
-/** A popover opened from an element on the page, placed at a viewport position. */
-export interface Opened {
+/** Folder menu for one chat, opened by right-clicking it, at a viewport position. */
+export interface FolderPicker {
+  threadId: string;
   x: number;
   y: number;
-  anchor: HTMLElement;
 }
 
-export interface FolderPicker extends Opened {
-  threadId: string;
+/** Card with a chat's whole last message, placed beside the chat list. */
+export interface Hover extends Preview {
+  x: number;
+  y: number;
 }
 
 export const ui = $state({
@@ -30,8 +33,6 @@ export const ui = $state({
   threadNames: {} as Record<string, string>,
   /** Chats currently loaded in Messenger's list, in list order. */
   rows: [] as RowInfo[],
-  /** Folder picker for one chat, opened from the folder button on its row. */
   picker: null as FolderPicker | null,
-  /** The ChatDock menu, opened from the header button or the toolbar icon. */
-  menu: null as Opened | null,
+  hover: null as Hover | null,
 });

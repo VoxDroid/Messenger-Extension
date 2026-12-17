@@ -1,4 +1,4 @@
-/** Folder actions shared by the folder bar and the ChatDock menu. */
+/** Folder actions used by the folder bar and the right-click folder menu. */
 import { addThread, createFolder, toggleThread } from '@/lib/folders';
 import { threadNamesItem, updateFolders } from '@/lib/storage';
 import { ui } from './state.svelte';

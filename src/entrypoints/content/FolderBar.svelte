@@ -1,16 +1,16 @@
 <!--
   Folder tabs above Messenger's chat list, styled like Messenger's own filter
   tabs. In the collapsed dock they become a column of round folder badges.
-  Also renders the popovers: the folder picker for one chat, the right-click
-  options for one folder, and the ChatDock menu. Popovers sit in the top layer,
-  so Messenger's scroll containers never clip them.
+  Also renders the popovers: the folder menu for one chat (right-click a chat),
+  the options for one folder (right-click a tab) and the hover card. Popovers
+  sit in the top layer, so Messenger's scroll containers never clip them.
 -->
 <script lang="ts">
   import { deleteFolder, moveFolder, recolorFolder, renameFolder, MAX_FOLDER_NAME, type Folder } from '@/lib/folders';
   import { activeFolderItem, updateFolders, updateSettings } from '@/lib/storage';
   import { initials, PALETTE, threadIdFromHref } from '@/lib/text';
   import { addToFolder, createFolderWith, hidePopover, nameOf, placePopover, toggleInFolder } from './actions';
-  import Menu from './Menu.svelte';
+  import HoverCard from './HoverCard.svelte';
   import { ui } from './state.svelte';
 
   const collapsed = $derived(ui.settings.collapsed);
@@ -42,7 +42,6 @@
 
   let pickerEl = $state<HTMLElement>();
   let folderMenuEl = $state<HTMLElement>();
-  let menu = $state<Menu>();
 
   const menuFolder = $derived(folderMenu ? ui.folders.find((f) => f.id === folderMenu!.id) : undefined);
 
@@ -106,7 +105,6 @@
   // ---------- popovers ----------
 
   function closePicker() {
-    ui.picker?.anchor.removeAttribute('aria-expanded');
     ui.picker = null;
   }
 
@@ -114,10 +112,11 @@
     const picker = ui.picker;
     if (picker && pickerEl) {
       pickerDraft = '';
-      placePopover(pickerEl, picker.x - pickerEl.offsetWidth, picker.y);
-      placePopover(pickerEl, picker.x - pickerEl.offsetWidth, picker.y);
+      placePopover(pickerEl, picker.x, picker.y);
+      pickerEl.querySelector<HTMLElement>('.item, .field')?.focus({ preventScroll: true });
     } else {
       hidePopover(pickerEl);
+      document.querySelectorAll('[data-mce-menu-open]').forEach((el) => el.removeAttribute('data-mce-menu-open'));
     }
   });
 
@@ -136,15 +135,13 @@
   $effect(() => {
     const onDown = (e: PointerEvent) => {
       const path = e.composedPath();
-      if (ui.picker && pickerEl && !path.includes(pickerEl) && !path.includes(ui.picker.anchor)) closePicker();
+      if (ui.picker && pickerEl && !path.includes(pickerEl)) closePicker();
       if (folderMenu && folderMenuEl && !path.includes(folderMenuEl)) folderMenu = null;
-      if (ui.menu && menu && !path.some((t) => menu!.contains(t)) && !path.includes(ui.menu.anchor)) menu.close();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       closePicker();
       folderMenu = null;
-      menu?.close();
     };
     document.addEventListener('pointerdown', onDown, true);
     document.addEventListener('keydown', onKey, true);
@@ -212,7 +209,9 @@
         {/if}
       {/each}
 
-      {#if creating && !collapsed}
+      {#if collapsed}
+        <!-- New folders are named in the full-width bar; the dock only lists them. -->
+      {:else if creating}
         <input
           class="tab-input"
           placeholder="Folder name"
@@ -244,7 +243,7 @@
 
     {#if active && !collapsed}
       {#if active.threadIds.length === 0}
-        <p class="note">No chats in {active.name} yet. Hover a chat and press its folder button, or drag the chat here.</p>
+        <p class="note">No chats in {active.name} yet. Right-click a chat to add it, or drag it onto the folder.</p>
       {:else if notLoaded.length}
         <div class="note">
           <button class="link" onclick={() => (showMissing = !showMissing)} aria-expanded={showMissing}>
@@ -263,11 +262,11 @@
   </div>
 {/if}
 
-<!-- Folder picker for one chat, opened by the folder button on its row. -->
+<!-- Folder menu for one chat, opened by right-clicking it. -->
 <div class="pop" popover="manual" bind:this={pickerEl} role="menu" aria-label="Folders for this chat">
   {#if ui.picker}
     {@const threadId = ui.picker.threadId}
-    <div class="pop-title">Add {nameOf(threadId)} to</div>
+    <div class="pop-title">Folders for {nameOf(threadId)}</div>
     {#each ui.folders as folder (folder.id)}
       {@const inFolder = folder.threadIds.includes(threadId)}
       <button class="item" role="menuitemcheckbox" aria-checked={inFolder} onclick={() => toggleInFolder(folder.id, threadId)}>
@@ -280,6 +279,7 @@
     {/each}
     <form
       class="pop-new"
+      class:solo={!ui.folders.length}
       onsubmit={async (e) => {
         e.preventDefault();
         if (pickerDraft.trim()) await createFolderWith(pickerDraft, threadId);
@@ -289,6 +289,7 @@
       <input class="field" placeholder="New folder" maxlength={MAX_FOLDER_NAME} bind:value={pickerDraft} aria-label="New folder name" />
       <button class="btn primary" type="submit" disabled={!pickerDraft.trim()}>Add</button>
     </form>
+    <p class="pop-hint">Shift + right-click for the browser menu</p>
   {/if}
 </div>
 
@@ -325,7 +326,7 @@
   {/if}
 </div>
 
-<Menu bind:this={menu} />
+<HoverCard />
 
 <style>
   :host {
@@ -474,7 +475,18 @@
   /* ---------- collapsed dock: a column of round badges ---------- */
 
   .collapsed {
-    padding: 4px 0 8px;
+    padding: 0 0 8px;
+  }
+
+  /* A short rule between the dock's folders and its chats. */
+  .collapsed::after {
+    content: '';
+    display: block;
+    width: 32px;
+    height: 2px;
+    margin: 8px auto 0;
+    border-radius: 1px;
+    background: var(--divider, #ced0d4);
   }
 
   .collapsed .tabs {
@@ -628,6 +640,18 @@
     box-shadow:
       0 0 0 2px var(--card-background, #fff),
       0 0 0 4px var(--primary-text, #050505);
+  }
+
+  .pop-new.solo {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .pop-hint {
+    margin: 8px 8px 2px;
+    color: var(--secondary-text, #65676b);
+    font-size: 12px;
   }
 
   .pop-new {
