@@ -32,6 +32,14 @@ export const A = {
 } as const;
 
 const ROW_LINK = '[role="row"] a[href*="/t/"]';
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** Parse one of ChatDock's built-in SVG icons (static strings, never page data). */
+export function parseSvg(markup: string): SVGSVGElement {
+  const withNs = markup.includes('xmlns=') ? markup : markup.replace('<svg', `<svg xmlns="${SVG_NS}"`);
+  const doc = new DOMParser().parseFromString(withNs, 'image/svg+xml');
+  return document.importNode(doc.documentElement, true) as unknown as SVGSVGElement;
+}
 
 export interface ChatRow {
   threadId: string;
@@ -271,9 +279,7 @@ export function cloneHeaderButton(template: HTMLElement, label: string, iconSvg:
     child.remove();
   }
   const oldSvg = button.querySelector('svg');
-  const template_ = document.createElement('template');
-  template_.innerHTML = iconSvg.trim();
-  const newSvg = template_.content.firstElementChild as SVGElement;
+  const newSvg = parseSvg(iconSvg);
   if (oldSvg) {
     for (const attr of ['class', 'style', 'width', 'height']) {
       const v = oldSvg.getAttribute(attr);
@@ -310,9 +316,7 @@ export function setButtonLabel(wrapper: HTMLElement, label: string) {
 export function setButtonIcon(wrapper: HTMLElement, name: string, iconSvg: string) {
   const svg = wrapper.querySelector('svg');
   if (!svg || svg.getAttribute('data-mce-icon') === name) return;
-  const tpl = document.createElement('template');
-  tpl.innerHTML = iconSvg.trim();
-  const next = tpl.content.firstElementChild as SVGElement;
+  const next = parseSvg(iconSvg);
   svg.replaceChildren(...Array.from(next.childNodes));
   svg.setAttribute('viewBox', next.getAttribute('viewBox') ?? '0 0 20 20');
   svg.setAttribute('data-mce-icon', name);
@@ -338,8 +342,11 @@ export function ensureFolderButtons(
       btn.type = 'button';
       btn.setAttribute(A.folderBtn, '');
       btn.setAttribute(A.own, '');
-      btn.innerHTML =
-        '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3 5.5A1.5 1.5 0 0 1 4.5 4h3.6l1.6 1.6h5.8A1.5 1.5 0 0 1 17 7.1v7.4a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5z"/></svg>';
+      btn.append(
+        parseSvg(
+          '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3 5.5A1.5 1.5 0 0 1 4.5 4h3.6l1.6 1.6h5.8A1.5 1.5 0 0 1 17 7.1v7.4a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5z"/></svg>',
+        ),
+      );
       btn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
