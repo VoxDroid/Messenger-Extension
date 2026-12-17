@@ -55,7 +55,9 @@ export default defineContentScript({
     let rowsKey = '';
 
     function openMenu(threadId: string, button: HTMLElement) {
-      const rect = button.getBoundingClientRect();
+      // A button opened by keyboard or script may be hidden; fall back to its row's box.
+      let rect = button.getBoundingClientRect();
+      if (!rect.width) rect = button.closest(`[${A.item}]`)?.getBoundingClientRect() ?? rect;
       ui.menu?.anchor.removeAttribute('aria-expanded');
       button.setAttribute('aria-expanded', 'true');
       ui.menu = { threadId, x: rect.right, y: rect.bottom + 4, anchor: button };
