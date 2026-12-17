@@ -1,0 +1,75 @@
+/*
+ * The settings page is not on messenger.com, so it defines Messenger's theme
+ * variables itself (values taken from Messenger's light and dark themes).
+ * The shared Switch component reads the same names as it does inside Messenger.
+ */
+:root {
+  color-scheme: light dark;
+  --web-wash: #f5f5f5;
+  --card-background: #ffffff;
+  --primary-text: #050505;
+  --secondary-text: #65676b;
+  --primary-icon: #050505;
+  --secondary-icon: #65676b;
+  --disabled-icon: #bcc0c4;
+  --divider: #ced0d4;
+  --hover-overlay: rgb(0 0 0 / 0.05);
+  --comment-background: #f0f2f5;
+  --placeholder-text: #65676b;
+  --secondary-button-background: #e4e6eb;
+  --secondary-button-text: #050505;
+  --primary-button-background: #0866ff;
+  --primary-button-text: #ffffff;
+  --primary-deemphasized-button-background: #ebf5ff;
+  --primary-deemphasized-button-text: #0064d1;
+  --accent: #0866ff;
+  --negative: #e41e3f;
+  --messenger-card-background: #ffffff;
+  --shadow-1: rgb(0 0 0 / 0.1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --web-wash: #1a1a1a;
+    --card-background: #262626;
+    --primary-text: #e4e6eb;
+    --secondary-text: #b0b3b8;
+    --primary-icon: #e4e6eb;
+    --secondary-icon: #b0b3b8;
+    --disabled-icon: rgb(255 255 255 / 0.3);
+    --divider: #3e4042;
+    --hover-overlay: rgb(255 255 255 / 0.1);
+    --comment-background: #3a3b3c;
+    --placeholder-text: #8a8d91;
+    --secondary-button-background: #3a3b3c;
+    --secondary-button-text: #e4e6eb;
+    --primary-button-background: #0866ff;
+    --primary-deemphasized-button-background: #0d1f3a;
+    --primary-deemphasized-button-text: #429aff;
+    --accent: #2d88ff;
+    --messenger-card-background: #1f1f1f;
+    --shadow-1: rgb(0 0 0 / 0.4);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--web-wash);
+  color: var(--primary-text);
+  font-family: system-ui, -apple-system, 'Segoe UI Historic', 'Segoe UI', Helvetica, Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.3333;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
