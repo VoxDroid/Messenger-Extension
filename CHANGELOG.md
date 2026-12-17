@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-17)
 
 - Fix: some letters could not be typed in folder names. Messenger's single-key shortcuts took them, because they saw the key coming from the extension's container rather than a text field.
 - Fix: collapsing or expanding a list scrolled far down showed chat photos floating over the header.
 - Glass initials blur the photo itself instead of using a background blur per chat, which is much lighter on the graphics card.
 - The header buttons move as one set when collapsing and expanding.
+- Security & privacy hardening: strict origin and allowlist checks on chat links and navigation, prototype-key guards across folders and saved chat names, 1 MB backup import limit, automatic pruning of orphaned saved chat names, and SVG parser validation.
+- Reliability & UI fixes: serialized storage writes and atomic shortcut toggles, async view-transition race fix, full content-script invalidation cleanup, IME/Escape/collapsed-state inline editing fixes, child-safe drag-and-drop highlighting, orphaned popover auto-close, RTL hover card positioning, and accessibility/reduced-motion improvements.
+- Cross-browser & packaging: aligned minimum versions to Firefox 129+ and Chromium 125+, gated view transitions on `view-transition-class` support, set MV2 background `persistent: false`, and excluded coverage artifacts from the Firefox sources zip.
+- Repository & testing: achieved 100% line coverage across all source files (71 tests), added `SECURITY.md`, `CODE_OF_CONDUCT.md`, and issue/PR templates, and hardened CI/release workflows.
 
 ## 0.1.0 (2026-12-17)
 

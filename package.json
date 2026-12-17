@@ -1,6 +1,6 @@
 {
   "name": "messenger-extension",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Collapse the Messenger chat list into a dock of chat photos, hide photos behind initials, read last messages on hover and sort chats into folders.",
   "license": "MIT",
