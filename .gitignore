@@ -13,7 +13,9 @@ coverage
 stats.html
 stats-*.json
 .wxt
-web-ext.config.ts
+.env
+.env.*
+web-ext.config.*
 
 # Editor directories and files
 .vscode/*

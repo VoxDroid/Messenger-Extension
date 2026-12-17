@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import background from '../src/entrypoints/background';
-import { getSettings, settingsItem } from '../src/lib/storage';
+import { foldersItem, getSettings, settingsItem, threadNamesItem } from '../src/lib/storage';
 
 beforeEach(() => {
   fakeBrowser.reset();
@@ -27,6 +27,7 @@ describe('background', () => {
 
     // Toolbar icon click
     clickHandler!();
+    await Promise.resolve();
     expect(openOptions).toHaveBeenCalledTimes(1);
 
     // Rejected openOptionsPage is caught without unhandled rejection
@@ -59,7 +60,7 @@ describe('background', () => {
     await expect(commandHandler!('toggle-collapse')).resolves.toBeUndefined();
   });
 
-  it('falls back to browserAction when action is unavailable (MV2)', () => {
+  it('falls back to browserAction when action is unavailable (MV2)', async () => {
     const openOptions = vi.spyOn(fakeBrowser.runtime, 'openOptionsPage').mockResolvedValue();
     let clickHandler: (() => void) | undefined;
 
@@ -73,9 +74,43 @@ describe('background', () => {
     try {
       background.main();
       clickHandler!();
+      await Promise.resolve();
       expect(openOptions).toHaveBeenCalledTimes(1);
     } finally {
       Object.defineProperty(fakeBrowser, 'action', { value: origAction, configurable: true });
     }
+  });
+
+  it('normalizes storage and prunes orphaned threadNames on extension update', async () => {
+    let installedHandler: ((details: { reason: string }) => void) | undefined;
+    vi.spyOn(fakeBrowser.runtime.onInstalled, 'addListener').mockImplementation((cb) => {
+      installedHandler = cb as (details: { reason: string }) => void;
+    });
+    vi.spyOn(fakeBrowser.commands.onCommand, 'addListener').mockImplementation(() => {});
+    vi.spyOn(fakeBrowser.action.onClicked, 'addListener').mockImplementation(() => {});
+
+    await foldersItem.setValue([{ id: 'f1', name: '  Work  ', color: 'bad', threadIds: ['1001', '../bad'] }]);
+    await threadNamesItem.setValue({ '1001': 'Alice', '9999': 'Orphan' });
+
+    background.main();
+    expect(installedHandler).toBeDefined();
+
+    // Non-update reason is a no-op
+    installedHandler!({ reason: 'install' });
+    await new Promise((r) => setTimeout(r, 10));
+    expect((await threadNamesItem.getValue())['9999']).toBe('Orphan');
+
+    // Update reason normalizes folders/settings and prunes orphans
+    installedHandler!({ reason: 'update' });
+    await new Promise((r) => setTimeout(r, 20));
+    const folders = await foldersItem.getValue();
+    expect(folders[0]!.name).toBe('Work');
+    expect(folders[0]!.threadIds).toEqual(['1001']);
+    expect(await threadNamesItem.getValue()).toEqual({ '1001': 'Alice' });
+
+    // Storage failure during migration is swallowed cleanly
+    vi.spyOn(settingsItem, 'setValue').mockRejectedValueOnce(new Error('quota'));
+    installedHandler!({ reason: 'update' });
+    await new Promise((r) => setTimeout(r, 20));
   });
 });

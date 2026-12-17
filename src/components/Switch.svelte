@@ -11,19 +11,22 @@
   }
 
   let { label, hint, checked, icon, onchange }: Props = $props();
-  const hintId = $props.id();
+  const baseId = $props.id();
+  const labelId = `${baseId}-label`;
+  const hintId = `${baseId}-hint`;
 </script>
 
 <label class="row">
   <span class="icon-circle" aria-hidden="true">{@render icon()}</span>
   <span class="text">
-    <span class="label">{label}</span>
+    <span class="label" id={labelId}>{label}</span>
     {#if hint}<span class="hint" id={hintId}>{hint}</span>{/if}
   </span>
   <input
     type="checkbox"
     role="switch"
     {checked}
+    aria-labelledby={labelId}
     aria-describedby={hint ? hintId : undefined}
     onchange={(e) => onchange(e.currentTarget.checked)}
   />

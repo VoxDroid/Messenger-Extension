@@ -26,7 +26,8 @@
   --primary-deemphasized-button-background: #ebf5ff;
   --primary-deemphasized-button-text: #0064d1;
   --accent: #0866ff;
-  --negative: #e41e3f;
+  --negative: #b5122d;
+  --negative-solid: #c41432;
   --messenger-card-background: #ffffff;
   --shadow-1: rgb(0 0 0 / 0.1);
 }
@@ -43,13 +44,15 @@
     --divider: #3e4042;
     --hover-overlay: rgb(255 255 255 / 0.1);
     --comment-background: #3a3b3c;
-    --placeholder-text: #8a8d91;
+    --placeholder-text: #a4a7ac;
     --secondary-button-background: #3a3b3c;
     --secondary-button-text: #e4e6eb;
     --primary-button-background: #0866ff;
     --primary-deemphasized-button-background: #0d1f3a;
     --primary-deemphasized-button-text: #429aff;
     --accent: #2d88ff;
+    --negative: #ff6b81;
+    --negative-solid: #c41432;
     --messenger-card-background: #1f1f1f;
     --shadow-1: rgb(0 0 0 / 0.4);
   }

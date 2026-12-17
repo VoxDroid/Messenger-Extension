@@ -8,10 +8,18 @@ function springCurve(zeta: number, omega: number): (t: number) => number {
   const wd = omega * Math.sqrt(1 - zeta * zeta);
   const raw = (t: number) =>
     1 - Math.exp(-zeta * omega * t) * (Math.cos(wd * t) + ((zeta * omega) / wd) * Math.sin(wd * t));
-  // Time until the curve stays within 0.1% of the end.
-  let settle = 0;
-  for (let t = 0; t < 5; t += 0.002) if (Math.abs(1 - raw(t)) > 0.001) settle = t;
-  return (p: number) => (!Number.isFinite(p) || p <= 0 ? 0 : p >= 1 ? 1 : raw(p * settle));
+  // Compute settle time lazily on first animation frame instead of at module import.
+  let settle: number | null = null;
+  return (p: number) => {
+    if (!Number.isFinite(p) || p <= 0) return 0;
+    if (p >= 1) return 1;
+    if (settle === null) {
+      let s = 0;
+      for (let t = 0; t < 5; t += 0.002) if (Math.abs(1 - raw(t)) > 0.001) s = t;
+      settle = s;
+    }
+    return raw(p * settle);
+  };
 }
 
 /** Layout moves: a quick start and a soft landing with a 0.5% settle. */
@@ -21,7 +29,7 @@ export const spring = springCurve(0.86, 14);
 export const smooth = springCurve(0.999, 16);
 
 export function reducedMotion(): boolean {
-  return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return typeof matchMedia === 'function' && Boolean(matchMedia('(prefers-reduced-motion: reduce)')?.matches);
 }
 
 /** A duration that drops to zero when the user asks for reduced motion. */

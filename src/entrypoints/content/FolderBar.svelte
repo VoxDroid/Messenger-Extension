@@ -9,25 +9,29 @@
   The selected tab is marked by one pill that slides between tabs.
 -->
 <script lang="ts">
-  import { untrack } from 'svelte';
+  const ignore = () => {};
+  import { tick, untrack } from 'svelte';
   import { flip } from 'svelte/animate';
   import { scale } from 'svelte/transition';
   import { ms, spring } from '@/lib/motion';
   import { deleteFolder, moveFolder, recolorFolder, renameFolder, MAX_FOLDER_NAME, type Folder } from '@/lib/folders';
   import { activeFolderItem, pruneThreadNames, updateFolders, updateSettings } from '@/lib/storage';
-  import { initials, PALETTE, threadIdFromHref } from '@/lib/text';
+  import { HEX_COLOR, initials, PALETTE, paletteLabel, threadIdFromHref } from '@/lib/text';
   import { addToFolder, createFolderWith, hidePopover, nameOf, placePopover, toggleInFolder } from './actions';
   import FolderList from './FolderList.svelte';
   import HoverCard from './HoverCard.svelte';
+  import { hoverLeave } from './hover';
   import { ui } from './state.svelte';
 
   const collapsed = $derived(ui.settings.collapsed);
   const active = $derived(ui.folders.find((f) => f.id === ui.activeFolder) ?? null);
 
+  const safeColor = (color: string) => (HEX_COLOR.test(color) ? color : PALETTE[0]);
+
   const unreadIn = $derived.by(() => {
     // Every chat seen this session, so chats Messenger has scrolled out of its list still count.
     const unread = new Set(Object.values(ui.seen).filter((r) => r.unread).map((r) => r.threadId));
-    const counts: Record<string, number> = {};
+    const counts: Record<string, number> = Object.create(null);
     for (const f of ui.folders) counts[f.id] = f.threadIds.filter((t) => unread.has(t)).length;
     return counts;
   });
@@ -39,8 +43,10 @@
   let editDraft = $state('');
   let dropTarget = $state<string | null>(null);
   let folderMenu = $state<{ id: string; x: number; y: number } | null>(null);
+  let confirmingDeleteId = $state<string | null>(null);
   let pickerDraft = $state('');
   let submittingPicker = $state(false);
+  let menuTriggerEl: HTMLElement | null = null;
 
   let pickerEl = $state<HTMLElement>();
   let folderMenuEl = $state<HTMLElement>();
@@ -68,13 +74,13 @@
   $effect(() => {
     if (!ui.settings.showFolders) {
       if (ui.picker) ui.picker = null;
-      if (folderMenu) folderMenu = null;
+      if (folderMenu) closeFolderMenu(false);
     }
   });
 
   $effect(() => {
     if (folderMenu && !ui.folders.some((f) => f.id === folderMenu!.id)) {
-      folderMenu = null;
+      closeFolderMenu(false);
     }
   });
 
@@ -111,14 +117,38 @@
   }
 
   function select(id: string | null) {
-    void activeFolderItem.setValue(ui.activeFolder === id ? null : id);
+    hoverLeave();
+    void activeFolderItem.setValue(ui.activeFolder === id ? null : id).catch(ignore);
+  }
+
+  function onTablistKeydown(e: KeyboardEvent) {
+    const target = e.target as HTMLElement | null;
+    if (!target || !target.matches('[role="tab"]') || !tabsEl) return;
+    const tabs = Array.from(tabsEl.querySelectorAll<HTMLElement>('[role="tab"]'));
+    const idx = tabs.indexOf(target);
+    if (idx < 0 || !tabs.length) return;
+    const prevKey = collapsed ? 'ArrowUp' : 'ArrowLeft';
+    const nextKey = collapsed ? 'ArrowDown' : 'ArrowRight';
+    let nextIdx = -1;
+    if (e.key === nextKey) nextIdx = (idx + 1) % tabs.length;
+    else if (e.key === prevKey) nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = tabs.length - 1;
+    if (nextIdx >= 0) {
+      e.preventDefault();
+      tabs[nextIdx]?.focus();
+    }
   }
 
   async function startCreate(forThread: string | null = null) {
-    if (collapsed) await updateSettings({ collapsed: false });
-    createFor = forThread;
-    draft = '';
-    creating = true;
+    try {
+      if (collapsed) await updateSettings({ collapsed: false });
+      createFor = forThread;
+      draft = '';
+      creating = true;
+    } catch {
+      // Ignore storage failure during extension reload.
+    }
   }
 
   async function submitCreate() {
@@ -127,31 +157,48 @@
     const target = createFor;
     creating = false;
     createFor = null;
-    if (name.trim()) await createFolderWith(name, target);
+    if (!name.trim()) return;
+    try {
+      await createFolderWith(name, target);
+      draft = '';
+    } catch {
+      // Leave state unchanged on storage failure.
+    }
   }
 
   async function submitRename() {
     const id = editingId;
     const name = editDraft;
     editingId = null;
-    if (id && name.trim()) await updateFolders((f) => renameFolder(f, id, name));
+    if (!id || !name.trim()) return;
+    try {
+      await updateFolders((f) => renameFolder(f, id, name));
+    } catch {
+      // Ignore storage failure.
+    }
   }
 
   async function startRename(folder: Folder) {
     // Hide the popover first: hiding it later would pull focus away from the name field.
-    hidePopover(folderMenuEl);
-    folderMenu = null;
-    if (collapsed) await updateSettings({ collapsed: false });
-    editDraft = folder.name;
-    editingId = folder.id;
+    closeFolderMenu(false);
+    try {
+      if (collapsed) await updateSettings({ collapsed: false });
+      editDraft = folder.name;
+      editingId = folder.id;
+    } catch {
+      // Ignore storage failure.
+    }
   }
 
-  async function removeFolder(folder: Folder) {
-    folderMenu = null;
-    if (!confirm(`Delete the folder “${folder.name}”? The chats stay in Messenger.`)) return;
-    const next = await updateFolders((list) => deleteFolder(list, folder.id));
-    if (ui.activeFolder === folder.id) await activeFolderItem.setValue(null);
-    await pruneThreadNames(next);
+  async function confirmRemoveFolder(folder: Folder) {
+    closeFolderMenu(false);
+    try {
+      const next = await updateFolders((list) => deleteFolder(list, folder.id));
+      if (ui.activeFolder === folder.id) await activeFolderItem.setValue(null);
+      if (next) await pruneThreadNames();
+    } catch {
+      // Ignore storage failure.
+    }
   }
 
   function focusOnMount(node: HTMLInputElement) {
@@ -180,8 +227,12 @@
     const data = e.dataTransfer;
     const threadId = data && threadIdFromHref(data.getData('text/uri-list') || data.getData('text/plain'));
     if (!threadId) return;
-    if (target === 'new') await startCreate(threadId);
-    else await addToFolder(target, threadId);
+    try {
+      if (target === 'new') await startCreate(threadId);
+      else await addToFolder(target, threadId);
+    } catch {
+      // Ignore storage failure.
+    }
   }
 
   // ---------- popovers ----------
@@ -190,13 +241,29 @@
     ui.picker = null;
   }
 
+  function closeFolderMenu(restoreFocus = true) {
+    const trigger = menuTriggerEl;
+    menuTriggerEl = null;
+    confirmingDeleteId = null;
+    hidePopover(folderMenuEl);
+    folderMenu = null;
+    if (restoreFocus && trigger?.isConnected) {
+      trigger.focus({ preventScroll: true });
+    }
+  }
+
   $effect(() => {
     const picker = ui.picker;
+    // Re-clamp pickerEl when folders are added while the picker is open.
+    void ui.folders.length;
     if (picker && pickerEl) {
-      pickerDraft = '';
+      const isNew = !pickerEl.matches(':popover-open');
+      if (isNew) pickerDraft = '';
       void pickerThread;
       placePopover(pickerEl, picker.x, picker.y);
-      pickerEl.querySelector<HTMLElement>('.item, .field')?.focus({ preventScroll: true });
+      if (isNew) {
+        pickerEl.querySelector<HTMLElement>('.item, .field')?.focus({ preventScroll: true });
+      }
     } else {
       hidePopover(pickerEl);
       document.querySelectorAll('[data-mce-menu-open]').forEach((el) => el.removeAttribute('data-mce-menu-open'));
@@ -204,13 +271,32 @@
   });
 
   $effect(() => {
-    if (folderMenu && folderMenuEl) placePopover(folderMenuEl, folderMenu.x, folderMenu.y);
-    else hidePopover(folderMenuEl);
+    if (folderMenu && folderMenuEl) {
+      const isNew = !folderMenuEl.matches(':popover-open');
+      placePopover(folderMenuEl, folderMenu.x, folderMenu.y);
+      if (isNew) {
+        folderMenuEl.querySelector<HTMLElement>('.item, .swatch')?.focus({ preventScroll: true });
+      }
+    } else {
+      hidePopover(folderMenuEl);
+    }
   });
 
   function openFolderMenu(e: MouseEvent, folder: Folder) {
+    if (e.shiftKey && e.button === 2) return;
     e.preventDefault();
-    folderMenu = { id: folder.id, x: e.clientX, y: e.clientY };
+    hoverLeave();
+    closePicker();
+    confirmingDeleteId = null;
+    const trigger = e.currentTarget as HTMLElement;
+    menuTriggerEl = trigger;
+    let { clientX: x, clientY: y } = e;
+    if (!x && !y) {
+      const r = trigger.getBoundingClientRect();
+      x = r.left + 12;
+      y = r.bottom + 4;
+    }
+    folderMenu = { id: folder.id, x, y };
   }
 
   // Close popovers on outside clicks and Escape. The listener sits on the page,
@@ -219,12 +305,15 @@
     const onDown = (e: PointerEvent) => {
       const path = e.composedPath();
       if (ui.picker && pickerEl && !path.includes(pickerEl)) closePicker();
-      if (folderMenu && folderMenuEl && !path.includes(folderMenuEl)) folderMenu = null;
+      if (folderMenu && folderMenuEl && !path.includes(folderMenuEl)) closeFolderMenu(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      closePicker();
-      folderMenu = null;
+      if (e.key !== 'Escape' || e.isComposing) return;
+      const hadOpen = Boolean(ui.picker || folderMenu || ui.hover);
+      hoverLeave();
+      if (ui.picker) closePicker();
+      if (folderMenu) closeFolderMenu(true);
+      if (hadOpen) e.stopPropagation();
     };
     document.addEventListener('pointerdown', onDown, true);
     document.addEventListener('keydown', onKey, true);
@@ -237,123 +326,151 @@
 
 {#if ui.settings.showFolders}
   <div class="bar" class:collapsed>
-    <div class="tabs" role="tablist" aria-label="Folders" bind:this={tabsEl}>
-      {#if pill}
-        <span
-          class="pill"
-          class:moving={pill.moving}
-          style:width="{pill.w}px"
-          style:height="{pill.h}px"
-          style:transform="translate({pill.x}px, {pill.y}px)"
-          aria-hidden="true"
-        ></span>
-      {/if}
-      <button class="tab all" class:selected={!active} role="tab" aria-selected={!active} title="All chats" onclick={() => select(null)}>
-        {#if collapsed}
-          <span class="badge all-badge" aria-hidden="true">
-            <svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor"><path d="M3 4.25a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5m3.75.5h10.5a.75.75 0 0 1 0 1.5H6.75a.75.75 0 0 1 0-1.5M3 8.75a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5m3.75.5h10.5a.75.75 0 0 1 0 1.5H6.75a.75.75 0 0 1 0-1.5M3 13.25a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5m3.75.5h10.5a.75.75 0 0 1 0 1.5H6.75a.75.75 0 0 1 0-1.5" /></svg>
-          </span>
-          <span class="sr">All chats</span>
-        {:else}
-          All
+    <div class="bar-row">
+      <div
+        class="tabs"
+        role="tablist"
+        tabindex="-1"
+        aria-label="Folders"
+        aria-orientation={collapsed ? 'vertical' : 'horizontal'}
+        bind:this={tabsEl}
+        onkeydown={onTablistKeydown}
+      >
+        {#if pill}
+          <span
+            class="pill"
+            class:moving={pill.moving}
+            style:width="{pill.w}px"
+            style:height="{pill.h}px"
+            style:transform="translate({pill.x}px, {pill.y}px)"
+            aria-hidden="true"
+          ></span>
         {/if}
-      </button>
-
-      {#each ui.folders as folder (folder.id)}
-        <span class="slot" animate:flip={{ duration: ms(480), easing: spring }} in:tabIn>
-        {#if editingId === folder.id && !collapsed}
-          <input
-            class="tab-input"
-            maxlength={MAX_FOLDER_NAME}
-            bind:value={editDraft}
-            use:focusOnMount
-            onkeydown={(e) => {
-              if (e.isComposing) return;
-              if (e.key === 'Enter') void submitRename();
-              if (e.key === 'Escape') editingId = null;
-            }}
-            onblur={submitRename}
-            aria-label="Folder name"
-          />
-        {:else}
-          <button
-            class="tab"
-            class:selected={active?.id === folder.id}
-            class:drop={dropTarget === folder.id}
-            role="tab"
-            aria-selected={active?.id === folder.id}
-            style:--folder={folder.color}
-            title={`${folder.name} · ${folder.threadIds.length} ${folder.threadIds.length === 1 ? 'chat' : 'chats'}`}
-            onclick={() => select(folder.id)}
-            oncontextmenu={(e) => openFolderMenu(e, folder)}
-            ondragover={(e) => onDragOver(e, folder.id)}
-            ondragleave={onDragLeave}
-            ondrop={(e) => onDrop(e, folder.id)}
-          >
-            {#if collapsed}
-              <span class="badge" aria-hidden="true">{initials(folder.name, 1)}</span>
-              <span class="sr">{folder.name}</span>
-            {:else}
-              <span class="dot" aria-hidden="true"></span>
-              <span class="label">{folder.name}</span>
-            {/if}
-            {#if unreadIn[folder.id]}
-              <span class="count" transition:scale={{ start: 0.4, duration: ms(380), easing: spring }}>{unreadIn[folder.id]}<span class="sr"> unread</span></span>
-            {/if}
-          </button>
-        {/if}
-        </span>
-      {/each}
-
-      {#if collapsed}
-        <!-- New folders are named in the full-width bar; the dock only lists them. -->
-      {:else if creating}
-        <input
-          class="tab-input"
-          placeholder="Folder name"
-          maxlength={MAX_FOLDER_NAME}
-          bind:value={draft}
-          use:focusOnMount
-          onkeydown={(e) => {
-            if (e.isComposing) return;
-            if (e.key === 'Enter') void submitCreate();
-            if (e.key === 'Escape') {
-              creating = false;
-              createFor = null;
-            }
-          }}
-          onblur={submitCreate}
-          aria-label="New folder name"
-        />
-      {:else}
         <button
-          class="add"
-          class:drop={dropTarget === 'new'}
-          title="New folder"
-          aria-label="New folder"
-          onclick={() => startCreate()}
-          ondragover={(e) => onDragOver(e, 'new')}
-          ondragleave={onDragLeave}
-          ondrop={(e) => onDrop(e, 'new')}
+          class="tab all"
+          class:selected={!active}
+          role="tab"
+          aria-selected={!active}
+          tabindex={!active ? 0 : -1}
+          title="All chats"
+          onclick={() => select(null)}
         >
-          <svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M10 3.5a.75.75 0 0 1 .75.75v5h5a.75.75 0 0 1 0 1.5h-5v5a.75.75 0 0 1-1.5 0v-5h-5a.75.75 0 0 1 0-1.5h5v-5A.75.75 0 0 1 10 3.5" /></svg>
+          {#if collapsed}
+            <span class="badge all-badge" aria-hidden="true">
+              <svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor"><path d="M3 4.25a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5m3.75.5h10.5a.75.75 0 0 1 0 1.5H6.75a.75.75 0 0 1 0-1.5M3 8.75a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5m3.75.5h10.5a.75.75 0 0 1 0 1.5H6.75a.75.75 0 0 1 0-1.5M3 13.25a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5m3.75.5h10.5a.75.75 0 0 1 0 1.5H6.75a.75.75 0 0 1 0-1.5" /></svg>
+            </span>
+            <span class="sr">All chats</span>
+          {:else}
+            All
+          {/if}
         </button>
+
+        {#each ui.folders as folder (folder.id)}
+          <span class="slot" role="none" animate:flip={{ duration: ms(480), easing: spring }} in:tabIn>
+            {#if editingId === folder.id && !collapsed}
+              <input
+                class="tab-input"
+                maxlength={MAX_FOLDER_NAME}
+                bind:value={editDraft}
+                use:focusOnMount
+                onkeydown={(e) => {
+                  if (e.isComposing) return;
+                  if (e.key === 'Enter') void submitRename();
+                  if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    editingId = null;
+                  }
+                }}
+                onblur={submitRename}
+                aria-label="Folder name"
+              />
+            {:else}
+              <button
+                class="tab"
+                class:selected={active?.id === folder.id}
+                class:drop={dropTarget === folder.id}
+                role="tab"
+                aria-selected={active?.id === folder.id}
+                tabindex={active?.id === folder.id ? 0 : -1}
+                style:--folder={safeColor(folder.color)}
+                title={`${folder.name} · ${folder.threadIds.length} ${folder.threadIds.length === 1 ? 'chat' : 'chats'}`}
+                onclick={() => select(folder.id)}
+                oncontextmenu={(e) => openFolderMenu(e, folder)}
+                ondragover={(e) => onDragOver(e, folder.id)}
+                ondragleave={onDragLeave}
+                ondrop={(e) => onDrop(e, folder.id)}
+              >
+                {#if collapsed}
+                  <span class="badge" aria-hidden="true">{initials(folder.name, 1)}</span>
+                  <span class="sr">{folder.name}</span>
+                {:else}
+                  <span class="dot" aria-hidden="true"></span>
+                  <span class="label">{folder.name}</span>
+                {/if}
+                {#if unreadIn[folder.id]}
+                  <span class="count" transition:scale={{ start: 0.4, duration: ms(380), easing: spring }}>{unreadIn[folder.id]}<span class="sr"> unread</span></span>
+                {/if}
+              </button>
+            {/if}
+          </span>
+        {/each}
+      </div>
+
+      {#if !collapsed}
+        <div class="bar-actions">
+          {#if creating}
+            <input
+              class="tab-input"
+              placeholder="Folder name"
+              maxlength={MAX_FOLDER_NAME}
+              bind:value={draft}
+              use:focusOnMount
+              onkeydown={(e) => {
+                if (e.isComposing) return;
+                if (e.key === 'Enter') void submitCreate();
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  creating = false;
+                  createFor = null;
+                }
+              }}
+              onblur={submitCreate}
+              aria-label="New folder name"
+            />
+          {:else}
+            <button
+              class="add"
+              class:drop={dropTarget === 'new'}
+              title="New folder"
+              aria-label="New folder"
+              onclick={() => startCreate()}
+              ondragover={(e) => onDragOver(e, 'new')}
+              ondragleave={onDragLeave}
+              ondrop={(e) => onDrop(e, 'new')}
+            >
+              <svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M10 3.5a.75.75 0 0 1 .75.75v5h5a.75.75 0 0 1 0 1.5h-5v5a.75.75 0 0 1-1.5 0v-5h-5a.75.75 0 0 1 0-1.5h5v-5A.75.75 0 0 1 10 3.5" /></svg>
+            </button>
+          {/if}
+        </div>
       {/if}
     </div>
-
   </div>
   <FolderList />
 {/if}
 
 <!-- Folder menu for one chat, opened by right-clicking it. -->
-<div class="pop" popover="manual" bind:this={pickerEl} role="menu" aria-label="Folders for this chat">
+<div class="pop" popover="manual" bind:this={pickerEl} role="dialog" aria-label="Folders for this chat">
   {#if pickerThread}
     {@const threadId = pickerThread}
     <div class="pop-title">Folders for {nameOf(threadId)}</div>
     {#each ui.folders as folder (folder.id)}
       {@const inFolder = folder.threadIds.includes(threadId)}
-      <button class="item" role="menuitemcheckbox" aria-checked={inFolder} onclick={() => toggleInFolder(folder.id, threadId)}>
-        <span class="item-badge" style:background-color={folder.color} aria-hidden="true">{initials(folder.name, 1)}</span>
+      <button
+        class="item"
+        aria-pressed={inFolder}
+        onclick={() => void toggleInFolder(folder.id, threadId).catch(ignore)}
+      >
+        <span class="item-badge" style:background-color={safeColor(folder.color)} aria-hidden="true">{initials(folder.name, 1)}</span>
         <span class="grow">{folder.name}</span>
         {#if inFolder}
           <svg class="check" viewBox="0 0 20 20" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M16.03 5.47a.75.75 0 0 1 0 1.06l-7.5 7.5a.75.75 0 0 1-1.06 0l-3.5-3.5a.75.75 0 1 1 1.06-1.06l2.97 2.97 6.97-6.97a.75.75 0 0 1 1.06 0" /></svg>
@@ -369,9 +486,13 @@
         const name = pickerDraft.trim();
         if (!name) return;
         submittingPicker = true;
-        pickerDraft = '';
         try {
           await createFolderWith(name, threadId);
+          pickerDraft = '';
+          await tick();
+          if (ui.picker && pickerEl) placePopover(pickerEl, ui.picker.x, ui.picker.y);
+        } catch {
+          // Keep draft so the user can retry.
         } finally {
           submittingPicker = false;
         }
@@ -385,7 +506,7 @@
 </div>
 
 <!-- Options for one folder, opened by right-clicking its tab. -->
-<div class="pop" popover="manual" bind:this={folderMenuEl} role="menu" aria-label="Folder options">
+<div class="pop" popover="manual" bind:this={folderMenuEl} role="dialog" aria-label="Folder options">
   {#if menuFolder}
     {@const f = menuFolder}
     <div class="pop-title">{f.name}</div>
@@ -396,16 +517,26 @@
           class="swatch"
           class:picked
           style:background-color={color}
-          aria-label={`Color ${color}`}
+          aria-label={`Color ${paletteLabel(color)}`}
           aria-pressed={picked}
-          onclick={() => updateFolders((list) => recolorFolder(list, f.id, color))}
+          onclick={() => void updateFolders((list) => recolorFolder(list, f.id, color)).catch(ignore)}
         ></button>
       {/each}
     </div>
-    <button class="item" role="menuitem" onclick={() => startRename(f)}>Rename</button>
-    <button class="item" role="menuitem" onclick={() => updateFolders((list) => moveFolder(list, f.id, -1))}>Move left</button>
-    <button class="item" role="menuitem" onclick={() => updateFolders((list) => moveFolder(list, f.id, 1))}>Move right</button>
-    <button class="item danger" role="menuitem" onclick={() => removeFolder(f)}>Delete folder</button>
+    <button class="item" onclick={() => startRename(f)}>Rename</button>
+    <button class="item" onclick={() => void updateFolders((list) => moveFolder(list, f.id, -1)).catch(ignore)}>Move left</button>
+    <button class="item" onclick={() => void updateFolders((list) => moveFolder(list, f.id, 1)).catch(ignore)}>Move right</button>
+    {#if confirmingDeleteId === f.id}
+      <div class="confirm-row">
+        <span class="confirm-text">Delete “{f.name}”? Chats stay in Messenger.</span>
+        <div class="confirm-actions">
+          <button class="btn danger-solid" onclick={() => confirmRemoveFolder(f)}>Delete</button>
+          <button class="btn secondary" onclick={() => (confirmingDeleteId = null)}>Cancel</button>
+        </div>
+      </div>
+    {:else}
+      <button class="item danger" onclick={() => (confirmingDeleteId = f.id)}>Delete folder</button>
+    {/if}
   {/if}
 </div>
 
@@ -439,12 +570,25 @@
     padding: 0 8px 8px 16px;
   }
 
-  .tabs {
-    position: relative;
+  .bar-row {
     display: flex;
+    align-items: center;
     gap: 4px;
     overflow-x: auto;
     scrollbar-width: none;
+  }
+
+  .tabs {
+    position: relative;
+    display: flex;
+    flex: 0 1 auto;
+    gap: 4px;
+  }
+
+  .bar-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
   }
 
   /* Folder tabs sit in slots so they can slide when the order changes. */
@@ -561,7 +705,7 @@
     border-radius: 18px;
     background: var(--comment-background, #f0f2f5);
     box-shadow: inset 0 0 0 2px var(--accent, #0866ff);
-    outline: none;
+    outline: 2px solid transparent;
   }
 
   .sr {
@@ -587,6 +731,11 @@
     margin: 8px auto 0;
     border-radius: 1px;
     background: var(--divider, #ced0d4);
+  }
+
+  .collapsed .bar-row {
+    flex-direction: column;
+    overflow: visible;
   }
 
   .collapsed .tabs {
@@ -641,7 +790,7 @@
   .collapsed .count {
     position: absolute;
     top: 2px;
-    right: 0;
+    inset-inline-end: 0;
     min-width: 18px;
     height: 18px;
     padding: 0 5px;
@@ -737,16 +886,13 @@
     font-weight: 500;
     text-align: start;
     cursor: pointer;
+    transition: background-color 0.15s var(--mce-smooth);
   }
 
   .item:hover,
   .item:focus-visible {
     background: var(--hover-overlay, rgb(0 0 0 / 0.05));
-    outline: none;
-  }
-
-  .item {
-    transition: background-color 0.15s var(--mce-smooth);
+    outline: 2px solid transparent;
   }
 
   .check {
@@ -761,7 +907,37 @@
   }
 
   .item.danger {
-    color: var(--negative, #e41e3f);
+    color: var(--negative, #c41432);
+  }
+
+  .confirm-row {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 4px;
+    padding: 8px;
+    border-radius: 6px;
+    background: var(--comment-background, #f0f2f5);
+  }
+
+  .confirm-text {
+    font-size: 13px;
+    color: var(--primary-text, #050505);
+  }
+
+  .confirm-actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .btn.danger-solid {
+    background: var(--negative, #c41432);
+    color: #fff;
+  }
+
+  .btn.secondary {
+    background: var(--secondary-button-background, #e4e6eb);
+    color: var(--secondary-button-text, #050505);
   }
 
   .item-badge {
@@ -837,7 +1013,7 @@
     border: 0;
     border-radius: 18px;
     background: var(--comment-background, #f0f2f5);
-    outline: none;
+    outline: 2px solid transparent;
   }
 
   .field:focus-visible {
@@ -869,6 +1045,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .pill.moving,
+    .collapsed .pill.moving,
     .tab,
     .add,
     .item,

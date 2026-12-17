@@ -27,4 +27,17 @@ describe('sortByOrder', () => {
   it('sorts known ids by order and keeps unknown ids last', () => {
     expect(sortByOrder(['z', 'c', 'a', 'y'], ['a', 'b', 'c'])).toEqual(['a', 'c', 'z', 'y']);
   });
+
+  it('appends a completely disjoint slice to the end instead of hoisting it to index 0', () => {
+    expect(mergeOrder(['a', 'b', 'c'], ['x', 'y'])).toEqual(['a', 'b', 'c', 'x', 'y']);
+  });
+
+  it('uses LIS anchor so a single demoted chat does not hoist a lower slice to the top', () => {
+    // 'a' was demoted to the bottom while viewing slice ['d', 'e', 'a']; 'd','e' stay below 'b','c'
+    expect(mergeOrder(['a', 'b', 'c', 'd', 'e'], ['d', 'e', 'a'])).toEqual(['b', 'c', 'd', 'e', 'a']);
+  });
+
+  it('handles duplicate ids in sortByOrder by keeping the first position', () => {
+    expect(sortByOrder(['b', 'a'], ['a', 'b', 'a'])).toEqual(['a', 'b']);
+  });
 });

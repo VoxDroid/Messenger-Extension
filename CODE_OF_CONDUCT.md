@@ -34,7 +34,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported privately to the project maintainer via [GitHub Private Security/Vulnerability Reporting](https://github.com/VoxDroid/Messenger-Extension/security/advisories/new) or by contacting [@VoxDroid](https://github.com/VoxDroid). All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported directly to the project maintainer [@VoxDroid](https://github.com/VoxDroid) via the contact links listed on their GitHub profile. All complaints will be reviewed and investigated promptly and fairly.
 
 ## Attribution
 

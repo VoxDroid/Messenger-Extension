@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { initials, isSafeKey, textOn, threadIdFromHref } from '../src/lib/text';
+import { initials, isSafeKey, paletteLabel, stripUnsafeChars, textOn, threadIdFromHref } from '../src/lib/text';
 
 describe('isSafeKey', () => {
   it('blocks prototype pollution keys and allows normal keys', () => {
@@ -74,5 +74,31 @@ describe('textOn', () => {
     expect(textOn('#F7B928')).toBe('#000000');
     expect(textOn('#FFFFFF')).toBe('#000000');
     expect(textOn('nonsense')).toBe('#ffffff');
+  });
+});
+
+describe('paletteLabel, stripUnsafeChars, and extended thread paths', () => {
+  it('maps palette hexes to readable names and returns unknown hex unchanged', () => {
+    expect(paletteLabel('#0866ff')).toBe('Blue');
+    expect(paletteLabel('#123456')).toBe('#123456');
+  });
+
+  it('strips bidi/ZWSP controls while preserving ZWJ emoji clusters', () => {
+    expect(stripUnsafeChars('Hello\u200B\u202EWorld')).toBe('HelloWorld');
+    expect(stripUnsafeChars('👨‍👩‍👧‍👦')).toBe('👨‍👩‍👧‍👦');
+  });
+
+  it('parses archived, requests, marketplace, and facebook.com/messages/t/ links', () => {
+    expect(threadIdFromHref('/archived/t/12345/')).toBe('12345');
+    expect(threadIdFromHref('/requests/t/abc_1/')).toBe('abc_1');
+    expect(threadIdFromHref('/marketplace/t/999/')).toBe('999');
+    expect(threadIdFromHref('https://www.facebook.com/messages/t/777/')).toBe('777');
+    expect(threadIdFromHref(`/t/${'a'.repeat(129)}/`)).toBeNull();
+  });
+
+  it('caps initials after uppercasing multi-character expansions like ß', () => {
+    expect(initials('ß', 1)).toBe('S');
+    expect(initials('Alice・Bob')).toBe('AB');
+    expect(initials('e\u0301clair')).toBe('É');
   });
 });

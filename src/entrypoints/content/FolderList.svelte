@@ -35,7 +35,7 @@
         time: '',
         ago: '',
         photos: [],
-        path: `/t/${id}/`,
+        path: `/t/${encodeURIComponent(id)}/`,
       };
     });
   });
@@ -83,7 +83,7 @@
   }
 
   function onContextMenu(e: MouseEvent, m: RowInfo) {
-    if (e.shiftKey) return;
+    if (e.shiftKey && e.button === 2) return;
     e.preventDefault();
     hoverLeave();
     let { clientX: x, clientY: y } = e;
@@ -95,11 +95,10 @@
     ui.picker = { threadId: m.threadId, x, y };
   }
 
-  function onEnter(e: PointerEvent, m: RowInfo) {
-    if (!ui.settings.hoverPreview || e.pointerType === 'touch' || !panelEl) return;
-    const row = e.currentTarget as HTMLElement;
+  function triggerHover(row: HTMLElement, m: RowInfo) {
+    if (!ui.settings.hoverPreview || !panelEl) return;
     hoverEnter(m.threadId, () => {
-      if (!row.isConnected || !panelEl) return null;
+      if (!row.isConnected || !panelEl || !panelEl.isConnected) return null;
       const live = (Object.hasOwn(ui.seen, m.threadId) ? ui.seen[m.threadId] : undefined) ?? m;
       return {
         threadId: m.threadId,
@@ -110,6 +109,16 @@
         ...cardPosition(row.getBoundingClientRect(), panelEl.getBoundingClientRect()),
       };
     });
+  }
+
+  function onEnter(e: PointerEvent, m: RowInfo) {
+    if (e.pointerType === 'touch') return;
+    triggerHover(e.currentTarget as HTMLElement, m);
+  }
+
+  function onFocus(e: FocusEvent, m: RowInfo) {
+    const row = e.currentTarget as HTMLElement;
+    if (row.matches(':focus-visible')) triggerHover(row, m);
   }
 </script>
 
@@ -132,6 +141,8 @@
     {#each members as m, i (m.threadId)}
       {@const photos = photosOf(m)}
       {@const glass = s.initialsStyle === 'glass' && photos.length > 0}
+      {@const fallbackStyle = s.initialsStyle === 'glass' ? 'neutral' : s.initialsStyle}
+      {@const initialsClass = glass ? 'glass' : s.privacy ? fallbackStyle : 'neutral'}
       <div
         class="item"
         role="listitem"
@@ -144,12 +155,14 @@
           class:current={ui.current === m.threadId}
           class:unread={m.unread}
           href={m.path}
-          aria-label={collapsed ? m.name : undefined}
+          aria-label={collapsed ? (m.unread ? `${m.name}, unread` : m.name) : undefined}
           aria-current={ui.current === m.threadId ? 'page' : undefined}
           title={collapsed && !s.hoverPreview ? m.name : undefined}
           onclick={(e) => onClick(e, m)}
           oncontextmenu={(e) => onContextMenu(e, m)}
           onpointerenter={(e) => onEnter(e, m)}
+          onfocusin={(e) => onFocus(e, m)}
+          onfocusout={hoverLeave}
         >
           <span class="avatar" class:pair={photos.length > 1}>
             {#each photos as src, j (src)}
@@ -164,7 +177,7 @@
               />
             {/each}
             <span
-              class="initials {glass ? 'glass' : photos.length ? s.initialsStyle : s.privacy ? s.initialsStyle : 'neutral'}"
+              class="initials {initialsClass}"
               class:shown={s.privacy || photos.length === 0}
               class:solid={!glass}
               aria-hidden="true">{initials(m.name)}</span
@@ -186,7 +199,11 @@
         </a>
       </div>
     {:else}
-      {#if !collapsed}
+      {#if collapsed}
+        <div class="empty compact" title="No chats in {folder.name} yet" aria-label="No chats in {folder.name} yet">
+          <span aria-hidden="true">—</span>
+        </div>
+      {:else}
         <div class="empty" in:rowIn={{ index: 0 }}>
           <p class="empty-title">No chats in {folder.name} yet</p>
           <p>Right-click a chat under All to add it, or drag it onto the folder.</p>
@@ -428,7 +445,7 @@
   .badge-dot {
     position: absolute;
     top: 2px;
-    right: -2px;
+    inset-inline-end: -2px;
     z-index: 1;
     width: 12px;
     height: 12px;
@@ -443,6 +460,11 @@
     font-size: 13px;
     line-height: 1.4;
     text-align: center;
+  }
+
+  .empty.compact {
+    padding: 16px 4px;
+    font-size: 15px;
   }
 
   .empty p {
@@ -460,6 +482,8 @@
     .row,
     .initials,
     .photo,
+    .avatar:has(.initials.solid.shown) .photo,
+    .avatar:has(.initials.glass.shown) .photo,
     .blur {
       transition: none;
     }

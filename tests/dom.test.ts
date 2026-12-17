@@ -2,6 +2,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   A,
+  findNav,
+  searchInputValue,
   cloneHeaderButton,
   findHeaderButtons,
   findPane,
@@ -207,6 +209,7 @@ describe('header buttons', () => {
     // Keyboard activation (Enter and Space)
     button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     button.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+    button.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true, cancelable: true }));
     button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
     expect(onClick).toHaveBeenCalledTimes(3);
 
@@ -254,5 +257,55 @@ describe("parseSvg and safeThreadPath fallbacks", () => {
     expect(safeThreadPath("//evil.example/t/42/", "42")).toBe("/t/42/");
     expect(safeThreadPath("http://[invalid", "42")).toBe("/t/42/");
     expect(safeThreadPath(null, "42")).toBe("/t/42/");
+  });
+});
+
+describe('dom resilience & accessibility fallbacks', () => {
+  it('finds nav via search box when zero chat rows exist, reads contenteditable combobox, and strips descendant ids on clone', () => {
+    document.body.innerHTML = `
+      <div role="navigation" aria-label="Chats">
+        <div role="combobox" contenteditable="true">  query text  </div>
+      </div>
+    `;
+    const nav = findNav(document);
+    expect(nav).not.toBeNull();
+    expect(searchInputValue(nav!)).toBe('query text');
+
+    // Clone header button strips descendant ids and ignores key repeat
+    document.body.innerHTML = messengerPage(CHATS);
+    const { nav: nav2 } = scan(document);
+    const { template } = findHeaderButtons(nav2!)!;
+    const inner = template.querySelector('svg')!;
+    inner.setAttribute('id', 'dup-id');
+    const onClick = vi.fn();
+    const copy = cloneHeaderButton(template, '<svg><circle r="1"/></svg>', 'Label', onClick);
+    expect(copy.querySelector('[id]')).toBeNull();
+    const btn = copy.querySelector<HTMLElement>('[role="button"]')!;
+    btn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true }));
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('uses structural avatar fallback when telemetry attribute is absent and ignores inline aria-hidden badges in chatName', () => {
+    document.body.innerHTML = `
+      <div role="navigation">
+        <div role="grid">
+          <div role="row">
+            <a href="https://www.messenger.com/t/777/">
+              <div>
+                <div class="avatar-col"><div class="avatar-wrap"><div><img src="https://scontent.example/a.jpg" alt="" /></div></div><span class="status"></span></div>
+                <div class="text-col">
+                  <span dir="auto"><span>Alice <span aria-hidden="true">✓</span></span></span>
+                  <div><span>Hello</span></div>
+                </div>
+              </div>
+            </a>
+          </div>
+        </div>
+      </div>
+    `;
+    const { rows } = scan(document);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.name).toBe('Alice ✓');
+    expect(document.querySelector(`[${A.avatar}]`)).not.toBeNull();
   });
 });

@@ -5,10 +5,13 @@ import { threadIdFromHref } from '@/lib/text';
 import { ui } from './state.svelte';
 
 let navTimer = 0;
+let navObserver: MutationObserver | null = null;
 
 export function cancelPendingNav() {
   clearTimeout(navTimer);
   navTimer = 0;
+  navObserver?.disconnect();
+  navObserver = null;
 }
 
 export function nameOf(threadId: string): string {
@@ -45,17 +48,19 @@ export async function addToFolder(folderId: string, threadId: string) {
 export async function toggleInFolder(folderId: string, threadId: string) {
   const next = await updateFolders((f) => toggleThread(f, folderId, threadId));
   if (foldersOf(next, threadId).length) await rememberName(threadId);
-  else await pruneThreadNames(next);
+  else await pruneThreadNames();
 }
 
-function safeChatUrl(threadId: string, path: string): string {
+export function safeChatUrl(threadId: string, path: string): string {
   const canonical = new URL(`/t/${encodeURIComponent(threadId)}/`, location.origin).href;
   const trimmed = path.trim();
   if (!trimmed || trimmed.startsWith('//')) return canonical;
   try {
     const parsed = new URL(trimmed, location.origin);
-    if (parsed.origin !== location.origin || !threadIdFromHref(parsed.pathname)) return canonical;
-    return parsed.href;
+    if (parsed.origin !== location.origin || threadIdFromHref(parsed.pathname) !== threadId) {
+      return canonical;
+    }
+    return `${parsed.origin}${parsed.pathname}`;
   } catch {
     return canonical;
   }
@@ -65,12 +70,12 @@ function safeChatUrl(threadId: string, path: string): string {
  * Open a chat without reloading Messenger. If Messenger rendered the chat's
  * row, its own link is clicked, so Messenger's router handles it. Otherwise
  * the address changes in place and Messenger is told through popstate, the
- * same event the back button sends; if Messenger does not react, the page is
- * loaded at the chat's address.
+ * same event the back button sends; if Messenger does not react (neither title
+ * nor main pane updates), the page is loaded at the chat's address.
  */
 export function openChat(
   threadId: string,
-  path = (Object.hasOwn(ui.seen, threadId) ? ui.seen[threadId]?.path : undefined) ?? `/t/${threadId}/`,
+  path = (Object.hasOwn(ui.seen, threadId) ? ui.seen[threadId]?.path : undefined) ?? `/t/${encodeURIComponent(threadId)}/`,
 ) {
   cancelPendingNav();
   const link = Array.from(document.querySelectorAll<HTMLAnchorElement>('[data-mce-nav] a[href*="/t/"]')).find(
@@ -84,12 +89,24 @@ export function openChat(
   const before = location.href;
   if (before === url) return;
   const title = document.title;
+  let paneUpdated = false;
+  const mainPane = document.querySelector('[role="main"]');
+  if (mainPane && typeof MutationObserver === 'function') {
+    navObserver = new MutationObserver(() => {
+      paneUpdated = true;
+      navObserver?.disconnect();
+      navObserver = null;
+    });
+    navObserver.observe(mainPane, { childList: true, subtree: true });
+  }
   history.pushState(history.state, '', url);
   window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
   navTimer = window.setTimeout(() => {
     navTimer = 0;
-    // Still on the address we set, and Messenger did not retitle the page: it ignored the event.
-    if (location.href === url && document.title === title) location.assign(url);
+    navObserver?.disconnect();
+    navObserver = null;
+    // Still on the address we set, and Messenger neither retitled nor updated the main pane: fall back to full load.
+    if (location.href === url && document.title === title && !paneUpdated) location.assign(url);
   }, 1500);
 }
 

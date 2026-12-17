@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_FOLDERS,
+  newFolderId,
+  normalizeFolders,
   addThread,
   createFolder,
   deleteFolder,
@@ -108,5 +111,43 @@ describe('folders', () => {
     );
     expect(clean).toEqual({ '100': 'Alice' });
     expect(sanitizeThreadNames({ '100': 'Alice', '200': 'Bob' })).toEqual({ '100': 'Alice', '200': 'Bob' });
+  });
+
+  it('falls back when crypto.randomUUID is unavailable and enforces quotas and threadId safety', () => {
+    const origCrypto = globalThis.crypto;
+    Object.defineProperty(globalThis, 'crypto', { value: undefined, configurable: true });
+    try {
+      expect(newFolderId()).toMatch(/^f_[a-z0-9]+$/);
+    } finally {
+      Object.defineProperty(globalThis, 'crypto', { value: origCrypto, configurable: true });
+    }
+
+    // Rejects invalid / unsafe threadIds in addThread
+    const base = createFolder([], 'Work');
+    expect(addThread(base, base[0]!.id, '../bad')).toBe(base);
+    expect(addThread(base, base[0]!.id, '__proto__')).toBe(base);
+    expect(addThread(base, 'missing', '1001')).toEqual(base);
+
+    // Enforces MAX_FOLDERS cap
+    const full = Array.from({ length: MAX_FOLDERS }, (_, i) => ({
+      id: `f_${i}`,
+      name: `F${i}`,
+      color: '#0866FF',
+      threadIds: [],
+    }));
+    expect(createFolder(full, 'Overflow')).toBe(full);
+
+    // normalizeFolders strips corrupt entries and deduplicates ids
+    expect(normalizeFolders(null)).toEqual([]);
+    const norm = normalizeFolders([
+      { id: 'f1', name: 'A\u202E', color: 'bad', threadIds: ['100', '100', '../x'] },
+      { id: 'f1', name: 'Dup', color: '#0866FF', threadIds: [] },
+      { id: 'f2', name: '   ', color: '#0866FF', threadIds: [] },
+      null,
+    ]);
+    expect(norm).toHaveLength(2);
+    expect(norm[0]!.id).not.toBe(norm[1]!.id);
+    expect(norm[0]!.name).toBe('A');
+    expect(norm[0]!.threadIds).toEqual(['100']);
   });
 });

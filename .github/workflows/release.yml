@@ -1,8 +1,8 @@
 name: Release
 
-# A version tag (v0.1.0) publishes a release with the Chrome, Edge and Firefox
-# zips. Every push to main refreshes the "unreleased" pre-release with builds
-# of the latest commit.
+# A version tag (v0.1.2) publishes a release with the Chrome, Edge and Firefox
+# zips plus SHA256SUMS.txt and build provenance attestations. Every push to main
+# refreshes the "unreleased" pre-release with builds of the latest commit.
 
 on:
   push:
@@ -15,37 +15,106 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - name: Guard workflow_dispatch branch
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::workflow_dispatch may only be run on refs/heads/main (got $GITHUB_REF)"
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate tag and changelog early
+        if: github.ref_type == 'tag'
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const ref = process.env.GITHUB_REF_NAME;
+            if ("v" + pkg.version !== ref) {
+              console.error(`::error::Tag ${ref} does not match package.json version ${pkg.version}`);
+              process.exit(1);
+            }
+            const lines = fs.readFileSync("CHANGELOG.md", "utf8").replace(/\r\n/g, "\n").split("\n");
+            const prefix = "## " + pkg.version;
+            const out = [];
+            let found = false;
+            for (const line of lines) {
+              if (line.startsWith("## ")) {
+                if (found) break;
+                if (line === prefix || line.startsWith(prefix + " ")) {
+                  found = true;
+                  continue;
+                }
+              }
+              if (found) out.push(line);
+            }
+            const body = out.join("\n").trim();
+            if (!body) {
+              console.error(`::error::No changelog entry found for version ${pkg.version} in CHANGELOG.md`);
+              process.exit(1);
+            }
+            fs.mkdirSync(".output", { recursive: true });
+            fs.writeFileSync(".output/changelog-notes.md", body + "\n");
+          '
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:coverage
       - run: pnpm check
-
-      - name: Check the tag matches package.json
-        if: github.ref_type == 'tag'
-        run: |
-          version="$(node -p "require('./package.json').version")"
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
-            exit 1
-          fi
-
       - run: pnpm zip:all
+      - run: pnpm verify:zips
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          (cd .output && sha256sum *.zip > SHA256SUMS.txt)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: |
+            .output/*.zip
+            .output/SHA256SUMS.txt
+            .output/changelog-notes.md
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: dist
+
+      - name: Attest build provenance
+        if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: 'dist/*.zip'
 
       - name: Write the install notes
         run: |
@@ -59,34 +128,19 @@ jobs:
           | Edge | `*-edge.zip` | Unzip, open `edge://extensions`, turn on **Developer mode**, click **Load unpacked** and pick the folder. |
           | Firefox 129+ | `*-firefox.zip` | Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…** and pick the zip. Firefox removes it when it closes, because the build is not signed by Mozilla yet. |
 
-          `*-sources.zip` is the source code that addons.mozilla.org asks for when reviewing the Firefox build.
+          `*-sources.zip` is the source code that addons.mozilla.org asks for when reviewing the Firefox build. Verify archive integrity with `SHA256SUMS.txt`.
           EOF
 
       - name: Publish the release
         if: github.ref_type == 'tag'
         run: |
-          shopt -s nullglob
-          zips=(.output/*.zip)
-          if [ ${#zips[@]} -eq 0 ]; then
-            echo "::error::No release zips found in .output/"
-            exit 1
-          fi
-          version="${GITHUB_REF_NAME#v}"
-          # This version's section of the changelog, without its heading.
-          awk -v v="$version" '
-            /^## / { if (found) exit; if (index($0, "## " v " ") == 1 || $0 == "## " v) { found = 1; next } }
-            found { print }
-          ' CHANGELOG.md > notes.md
-          if ! grep -q '[^[:space:]]' notes.md; then
-            echo "::error::No changelog entry found for version $version in CHANGELOG.md"
-            exit 1
-          fi
+          cp dist/changelog-notes.md notes.md
           cat install.md >> notes.md
           extra_flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
             extra_flags+=(--prerelease)
           fi
-          gh release create "$GITHUB_REF_NAME" "${zips[@]}" \
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt \
             --title "$GITHUB_REF_NAME" \
             --notes-file notes.md \
             --verify-tag \
@@ -95,37 +149,40 @@ jobs:
       - name: Refresh the unreleased builds
         if: github.ref == 'refs/heads/main'
         run: |
-          shopt -s nullglob
-          zips=(.output/*.zip)
-          if [ ${#zips[@]} -eq 0 ]; then
-            echo "::error::No build zips found in .output/"
-            exit 1
-          fi
-          short="$(git rev-parse --short HEAD)"
+          short="${GITHUB_SHA:0:7}"
           mkdir -p unreleased
-          for zip in "${zips[@]}"; do
-            target="$(basename "$zip" | sed -E 's/-[0-9]+\.[0-9]+\.[0-9]+(-[^-]+)?-/-unreleased-/')"
-            cp "$zip" "unreleased/$target"
-          done
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const files = fs.readdirSync("dist").filter((f) => f.endsWith(".zip"));
+            for (const f of files) {
+              const target = f.replace(/-(?:[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)-(chrome|edge|firefox|sources)\.zip$/, "-unreleased-$1.zip");
+              fs.copyFileSync(path.join("dist", f), path.join("unreleased", target));
+            }
+          '
+          (cd unreleased && sha256sum *.zip > SHA256SUMS.txt)
           {
             echo "Builds of the latest commit on \`main\` ($short), made automatically. Not a release: they change with every push and may be unfinished."
             echo
             echo "For a stable version, pick the newest \`v\` release."
             cat install.md
           } > notes.md
+          # Force-update the unreleased tag ref so it always points at the latest main commit.
+          gh api "repos/${GITHUB_REPOSITORY}/git/refs/tags/unreleased" \
+            -X PATCH -f sha="$GITHUB_SHA" -F force=true >/dev/null 2>&1 || \
+          gh api "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -X POST -f ref="refs/tags/unreleased" -f sha="$GITHUB_SHA" >/dev/null
           if gh release view unreleased >/dev/null 2>&1; then
-            gh release upload unreleased unreleased/*.zip --clobber
+            gh release upload unreleased unreleased/*.zip unreleased/SHA256SUMS.txt --clobber
             gh release edit unreleased \
               --title "Unreleased ($short)" \
               --notes-file notes.md \
-              --target "$GITHUB_SHA" \
               --prerelease \
               --latest=false
           else
-            gh release create unreleased unreleased/*.zip \
+            gh release create unreleased unreleased/*.zip unreleased/SHA256SUMS.txt \
               --title "Unreleased ($short)" \
               --notes-file notes.md \
-              --target "$GITHUB_SHA" \
               --prerelease \
               --latest=false
           fi

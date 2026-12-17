@@ -91,7 +91,22 @@ describe('hover', () => {
     expect(cardPosition(row, list)).toEqual({ x: 308, y: 100 });
 
     vi.spyOn(window, 'getComputedStyle').mockReturnValue({ direction: 'rtl' } as CSSStyleDeclaration);
-    expect(cardPosition(row, new DOMRect(500, 0, 300, 600))).toEqual({ x: 192, y: 100 });
+    expect(cardPosition(row, new DOMRect(500, 0, 300, 600))).toEqual({ x: 172, y: 100 });
     expect(cardPosition(row, new DOMRect(100, 0, 300, 600))).toEqual({ x: 8, y: 100 });
+  });
+
+  it('refreshes live card content immediately when re-entering the already-open thread', () => {
+    let text = 'First';
+    const read = vi.fn(() => ({ threadId: '1', name: 'A', text, time: '1m', unread: false, x: 10, y: 20 }));
+    hoverEnter('1', read);
+    vi.advanceTimersByTime(450);
+    expect(ui.hover?.text).toBe('First');
+
+    text = 'Updated';
+    hoverEnter('1', read);
+    expect(ui.hover?.text).toBe('Updated');
+
+    hoverEnter('1', () => null);
+    expect(ui.hover).toBeNull();
   });
 });

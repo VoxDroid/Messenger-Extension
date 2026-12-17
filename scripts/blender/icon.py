@@ -1,7 +1,7 @@
 """
 Renders the Messenger Extension icon with Blender in background mode.
 
-    blender --background --factory-startup --python scripts/blender/icon.py -- <out_dir> [--samples N] [--master FILE] [--preview FILE]
+    blender --background --factory-startup --python-exit-code 1 --python scripts/blender/icon.py -- <out_dir> [--samples N] [--master FILE] [--preview FILE]
 
 Builds the scene from scratch (no .blend file to keep in sync):
 a chat bubble in solid Messenger blue (#0866FF), lit for gentle depth, holding a
@@ -11,6 +11,7 @@ It renders one 1024 px master with a transparent background, then scales it
 down with OpenImageIO (bundled with Blender) to every size the browsers use.
 """
 
+import argparse
 import math
 import os
 import sys
@@ -20,15 +21,26 @@ import bpy
 
 # ---------------------------------------------------------------- arguments
 
-argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-OUT_DIR = os.path.abspath(argv[0] if argv else "public/icon")
-SAMPLES = int(argv[argv.index("--samples") + 1]) if "--samples" in argv else 96
-MASTER_PATH = (
-    os.path.abspath(argv[argv.index("--master") + 1])
-    if "--master" in argv
-    else os.path.join(tempfile.gettempdir(), "messenger-extension-icon-master.png")
-)
-PREVIEW_PATH = os.path.abspath(argv[argv.index("--preview") + 1]) if "--preview" in argv else None
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
+
+raw_argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+parser = argparse.ArgumentParser(prog="icon.py")
+parser.add_argument("out_dir", nargs="?", default=os.path.join(REPO_ROOT, "public", "icon"))
+parser.add_argument("--samples", type=int, default=96)
+parser.add_argument("--master", default=None)
+parser.add_argument("--preview", default=None)
+opts = parser.parse_args(raw_argv)
+
+OUT_DIR = os.path.abspath(opts.out_dir)
+SAMPLES = opts.samples
+EXPLICIT_MASTER = opts.master is not None
+if EXPLICIT_MASTER:
+    MASTER_PATH = os.path.abspath(opts.master)
+else:
+    fd, MASTER_PATH = tempfile.mkstemp(prefix="messenger-extension-icon-", suffix=".png")
+    os.close(fd)
+PREVIEW_PATH = os.path.abspath(opts.preview) if opts.preview else None
 MASTER = 1024
 SIZES = [16, 32, 48, 96, 128]
 
@@ -146,17 +158,24 @@ def solid(name, outline, z, extrude, bevel, material):
 
 # ---------------------------------------------------------------- materials
 
+def set_bsdf_input(bsdf, names, value):
+    for name in names:
+        if name in bsdf.inputs:
+            bsdf.inputs[name].default_value = value
+            return
+
+
 def blue_material():
     mat = bpy.data.materials.new("Bubble")
     mat.use_nodes = True
     bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Base Color"].default_value = hex_rgba(BLUE)
     # A little self-glow keeps the blue true on dark toolbars; the lights add the depth.
-    bsdf.inputs["Emission Color"].default_value = hex_rgba(BLUE)
-    bsdf.inputs["Emission Strength"].default_value = 0.15
+    set_bsdf_input(bsdf, ("Emission Color", "Emission"), hex_rgba(BLUE))
+    set_bsdf_input(bsdf, ("Emission Strength",), 0.15)
     bsdf.inputs["Roughness"].default_value = 0.38
-    bsdf.inputs["Coat Weight"].default_value = 0.35
-    bsdf.inputs["Coat Roughness"].default_value = 0.15
+    set_bsdf_input(bsdf, ("Coat Weight", "Clearcoat"), 0.35)
+    set_bsdf_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.15)
     return mat
 
 
@@ -166,8 +185,8 @@ def white_material():
     bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Base Color"].default_value = (1, 1, 1, 1)
     bsdf.inputs["Roughness"].default_value = 0.4
-    bsdf.inputs["Emission Color"].default_value = (1, 1, 1, 1)
-    bsdf.inputs["Emission Strength"].default_value = 0.25
+    set_bsdf_input(bsdf, ("Emission Color", "Emission"), (1, 1, 1, 1))
+    set_bsdf_input(bsdf, ("Emission Strength",), 0.25)
     return mat
 
 
@@ -217,29 +236,43 @@ os.makedirs(OUT_DIR, exist_ok=True)
 master_path = MASTER_PATH
 os.makedirs(os.path.dirname(master_path), exist_ok=True)
 scene.render.filepath = master_path
-bpy.ops.render.render(write_still=True)
-print(f"[icon] rendered {master_path}")
-
 try:
-    import OpenImageIO as oiio
+    bpy.ops.render.render(write_still=True)
+    print(f"[icon] rendered {master_path}")
 
-    src = oiio.ImageBuf(master_path)
-    for size in SIZES:
-        roi = oiio.ROI(0, size, 0, size, 0, 1, 0, 4)
-        dst = oiio.ImageBufAlgo.resize(src, filtername="lanczos3", roi=roi)
-        path = os.path.join(OUT_DIR, f"{size}.png")
-        dst.write(path, "uint8")
-        print(f"[icon] wrote {path}")
-    if PREVIEW_PATH:
-        os.makedirs(os.path.dirname(PREVIEW_PATH), exist_ok=True)
-        roi = oiio.ROI(0, 256, 0, 256, 0, 1, 0, 4)
-        oiio.ImageBufAlgo.resize(src, filtername="lanczos3", roi=roi).write(PREVIEW_PATH, "uint8")
-        print(f"[icon] wrote {PREVIEW_PATH}")
-except ImportError:
-    # Fallback: render each size directly.
-    for size in SIZES:
-        scene.render.resolution_x = scene.render.resolution_y = size
-        scene.render.image_settings.color_depth = "8"
-        scene.render.filepath = os.path.join(OUT_DIR, f"{size}.png")
-        bpy.ops.render.render(write_still=True)
-        print(f"[icon] rendered {scene.render.filepath}")
+    try:
+        import OpenImageIO as oiio
+
+        src = oiio.ImageBuf(master_path)
+        for size in SIZES:
+            roi = oiio.ROI(0, size, 0, size, 0, 1, 0, 4)
+            dst = oiio.ImageBufAlgo.resize(src, filtername="lanczos3", roi=roi)
+            path = os.path.join(OUT_DIR, f"{size}.png")
+            if not dst.write(path, "uint8"):
+                raise RuntimeError(f"Failed to write {path}: {dst.geterror()}")
+            print(f"[icon] wrote {path}")
+        if PREVIEW_PATH:
+            os.makedirs(os.path.dirname(PREVIEW_PATH), exist_ok=True)
+            roi = oiio.ROI(0, 256, 0, 256, 0, 1, 0, 4)
+            dst = oiio.ImageBufAlgo.resize(src, filtername="lanczos3", roi=roi)
+            if not dst.write(PREVIEW_PATH, "uint8"):
+                raise RuntimeError(f"Failed to write {PREVIEW_PATH}: {dst.geterror()}")
+            print(f"[icon] wrote {PREVIEW_PATH}")
+    except ImportError:
+        # Fallback: render each size directly (including preview if requested).
+        for size in SIZES:
+            scene.render.resolution_x = scene.render.resolution_y = size
+            scene.render.image_settings.color_depth = "8"
+            scene.render.filepath = os.path.join(OUT_DIR, f"{size}.png")
+            bpy.ops.render.render(write_still=True)
+            print(f"[icon] rendered {scene.render.filepath}")
+        if PREVIEW_PATH:
+            os.makedirs(os.path.dirname(PREVIEW_PATH), exist_ok=True)
+            scene.render.resolution_x = scene.render.resolution_y = 256
+            scene.render.image_settings.color_depth = "8"
+            scene.render.filepath = PREVIEW_PATH
+            bpy.ops.render.render(write_still=True)
+            print(f"[icon] rendered {PREVIEW_PATH}")
+finally:
+    if not EXPLICIT_MASTER and os.path.exists(master_path):
+        os.remove(master_path)

@@ -1,10 +1,12 @@
 import { flushSync, mount, unmount } from 'svelte';
-import { foldersOf, sanitizeThreadNames } from '@/lib/folders';
+import { foldersOf, normalizeFolders, sanitizeThreadNames } from '@/lib/folders';
 import {
   activeFolderItem,
+  DEFAULT_SETTINGS,
   foldersItem,
-  normalizeSettings,
+  getFolders,
   getSettings,
+  normalizeSettings,
   settingsItem,
   threadNamesItem,
   updateSettings,
@@ -23,6 +25,7 @@ import {
   itemAt,
   previewOf,
   scan,
+  searchInputValue,
   setButtonIcon,
   setButtonLabel,
   type ScanResult,
@@ -42,13 +45,38 @@ const ROOT_FLAGS = {
 } as const;
 
 const MENU_OPEN = 'data-mce-menu-open';
+const ignore = () => {};
 const FOLDER_VIEW = 'data-mce-folder-view';
 const VIEW_TRANSITION = 'data-mce-vt';
+const MAX_SEEN = 500;
 
 function supportsViewTransition(): boolean {
   if (typeof document.startViewTransition !== 'function') return false;
   if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function') {
     return CSS.supports('view-transition-class', 'mce-btn');
+  }
+  return true;
+}
+
+function rowsEqual(a: readonly RowInfo[], b: readonly RowInfo[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!;
+    const y = b[i]!;
+    if (
+      x.threadId !== y.threadId ||
+      x.name !== y.name ||
+      x.unread !== y.unread ||
+      x.text !== y.text ||
+      x.time !== y.time ||
+      x.ago !== y.ago ||
+      x.path !== y.path ||
+      x.photos.length !== y.photos.length ||
+      x.photos[0] !== y.photos[0] ||
+      x.photos[1] !== y.photos[1]
+    ) {
+      return false;
+    }
   }
   return true;
 }
@@ -59,51 +87,24 @@ export default defineContentScript({
   cssInjectionMode: 'ui',
 
   async main(ctx) {
-    const [initialSettings, initialFolders, initialActiveFolder, initialThreadNames] = await Promise.all([
-      getSettings(),
-      foldersItem.getValue(),
-      activeFolderItem.getValue(),
-      threadNamesItem.getValue(),
-    ]);
-    if (ctx.isInvalid) return;
-
-    ui.settings = initialSettings;
-    ui.folders = initialFolders ?? [];
-    ui.activeFolder = initialActiveFolder;
-    ui.threadNames = sanitizeThreadNames(initialThreadNames);
-
-    let latestSettings = ui.settings;
-    let latestActiveFolder = ui.activeFolder;
+    let latestSettings = { ...DEFAULT_SETTINGS };
+    let latestActiveFolder: string | null = null;
     let last: ScanResult | null = null;
-    let rowsKey = '';
-
-    // ---------- folder bar, folder menu and hover card (Svelte, in a shadow root) ----------
-
-    const bar = await createShadowRootUi(ctx, {
-      name: 'messenger-extension-bar',
-      position: 'inline',
-      inheritStyles: true,
-      anchor: () => last?.listHost ?? null,
-      append: 'before',
-      onMount: (container) => mount(FolderBar, { target: container }),
-      onRemove: (app) => {
-        if (app) unmount(app);
-      },
-    });
-    if (ctx.isInvalid) {
-      bar.remove();
-      return;
-    }
-
-    const style = document.createElement('style');
-    style.id = 'messenger-extension-page-style';
-    style.textContent = pageCss;
-    (document.head ?? document.documentElement).append(style);
-
-    bar.shadowHost.setAttribute(A.own, '');
+    let prevRows: RowInfo[] = [];
+    let forceRowSync = false;
     let barMounted = false;
-
-    // ---------- buttons in the "Chats" header, copied from Messenger's own ----------
+    let bar: Awaited<ReturnType<typeof createShadowRootUi>> | null = null;
+    let style: HTMLStyleElement | null = null;
+    let activeVt: ViewTransition | null = null;
+    let rafId = 0;
+    let listeningOn: HTMLElement | null = null;
+    let observingTarget: Node | null = null;
+    let observingNav = false;
+    let menuItem: HTMLElement | null = null;
+    let settingsWatched = false;
+    let foldersWatched = false;
+    let activeWatched = false;
+    let namesWatched = false;
 
     const buttons = document.createElement('div');
     buttons.setAttribute(A.own, '');
@@ -111,43 +112,16 @@ export default defineContentScript({
     let privacyButton: HTMLElement | null = null;
     let collapseButton: HTMLElement | null = null;
 
-    function placeButtons(result: ScanResult) {
-      const header = result.nav ? findHeaderButtons(result.nav) : null;
-      if (!header) return;
-      if (!privacyButton || !collapseButton) {
-        privacyButton = cloneHeaderButton(header.template, 'Hide chat photos', ICON_EYE_OFF, () =>
-          updateSettings((s) => ({ privacy: !s.privacy })),
-        );
-        collapseButton = cloneHeaderButton(header.template, 'Collapse chat list', ICON_COLLAPSE, () =>
-          updateSettings((s) => ({ collapsed: !s.collapsed })),
-        );
-        buttons.append(privacyButton, collapseButton);
-      }
-      const { collapsed, privacy } = ui.settings;
+    const onWindowDismiss = () => hoverLeave();
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') hoverLeave();
+    };
+    const onSearchChange = () => schedule();
+    const resizes = new ResizeObserver(() => schedule());
+    const observer = new MutationObserver(schedule);
+    const KEY_EVENTS = ['keydown', 'keypress', 'keyup'] as const;
 
-      // One icon in both states; when photos are hidden the button lights up, like a selected tab.
-      setButtonLabel(privacyButton, privacy ? 'Show chat photos (Alt+Shift+P)' : 'Hide chat photos (Alt+Shift+P)');
-      const privacyInner = privacyButton.firstElementChild as HTMLElement | null;
-      if (privacyInner) {
-        privacyInner.toggleAttribute('data-mce-on', privacy);
-        privacyInner.setAttribute('aria-pressed', String(privacy));
-      }
-
-      setButtonLabel(collapseButton, collapsed ? 'Expand chat list (Alt+Shift+C)' : 'Collapse chat list (Alt+Shift+C)');
-      setButtonIcon(collapseButton, collapsed ? 'expand' : 'collapse', collapsed ? ICON_EXPAND : ICON_COLLAPSE);
-
-      // Expanded: before Messenger's own buttons. Collapsed: the header is hidden, so on top of the dock.
-      if (collapsed) {
-        const before = barMounted ? bar.shadowHost : result.listHost;
-        if (before && buttons.nextElementSibling !== before) before.before(buttons);
-      } else if (buttons.parentElement !== header.group || header.group.firstElementChild !== buttons) {
-        header.group.prepend(buttons);
-      }
-    }
-
-    // ---------- right-click a chat: folder menu ----------
-
-    let menuItem: HTMLElement | null = null;
+    const unwatch: (() => void)[] = [];
 
     function markMenuItem(item: HTMLElement | null) {
       menuItem?.removeAttribute(MENU_OPEN);
@@ -156,8 +130,8 @@ export default defineContentScript({
     }
 
     const onContextMenu = (e: MouseEvent) => {
-      // Shift + right-click keeps the browser's own menu.
-      if (e.shiftKey || !ui.settings.showFolders) return;
+      // Shift + right-click keeps the browser's own menu; keyboard Shift+F10 (button !== 2) still opens ours.
+      if ((e.shiftKey && e.button === 2) || !ui.settings.showFolders) return;
       const item = itemAt(e.target);
       const threadId = item?.getAttribute(A.thread);
       if (!item || !threadId) return;
@@ -174,25 +148,46 @@ export default defineContentScript({
       ui.picker = { threadId, x, y };
     };
 
-    // ---------- hover a chat: its whole last message ----------
-
     const onPointerOver = (e: PointerEvent) => {
       if (!ui.settings.hoverPreview || e.pointerType === 'touch') return;
+      // Ignore composed pointerover events bubbling out of the FolderBar/FolderList shadow host.
+      if (bar && (e.target === bar.shadowHost || (e.target instanceof Node && bar.shadowHost.contains(e.target)))) {
+        return;
+      }
       const item = itemAt(e.target);
       const id = item?.getAttribute(A.thread);
       if (!item || !id) return hoverLeave();
       hoverEnter(id, () => {
         const preview = previewOf(item);
         const nav = last?.nav;
-        if (!preview || !nav || !item.isConnected) return null;
+        if (!preview || !nav || !nav.isConnected || !item.isConnected) return null;
         return { ...preview, ...cardPosition(item.getBoundingClientRect(), nav.getBoundingClientRect()) };
       });
     };
 
-    // Messenger's search results replace the list; the folder list steps aside while searching.
-    const onSearchChange = () => schedule();
+    const guardKeys = (e: KeyboardEvent) => {
+      if (!e.isTrusted || e.key === 'Escape' || !bar) return;
+      const field = e.composedPath()[0];
+      if (!(field instanceof HTMLElement) || !bar.shadowHost.shadowRoot?.contains(field)) return;
+      if (!field.matches('input, textarea, [contenteditable=""], [contenteditable="true"]')) return;
+      e.stopImmediatePropagation();
+      const copy = new KeyboardEvent(e.type, {
+        key: e.key,
+        code: e.code,
+        location: e.location,
+        repeat: e.repeat,
+        isComposing: e.isComposing,
+        ctrlKey: e.ctrlKey,
+        shiftKey: e.shiftKey,
+        altKey: e.altKey,
+        metaKey: e.metaKey,
+        bubbles: true,
+        cancelable: true,
+        composed: false,
+      });
+      if (!field.dispatchEvent(copy)) e.preventDefault();
+    };
 
-    let listeningOn: HTMLElement | null = null;
     function listen(nav: HTMLElement | null) {
       if (nav === listeningOn) return;
       listeningOn?.removeEventListener('contextmenu', onContextMenu);
@@ -208,49 +203,222 @@ export default defineContentScript({
       nav?.addEventListener('scroll', hoverLeave, true);
       for (const type of ['focusin', 'focusout', 'input'] as const) nav?.addEventListener(type, onSearchChange);
       if (nav) resizes.observe(nav);
+      if (barMounted && bar) resizes.observe(bar.shadowHost);
     }
 
-    /** The folder list is drawn over Messenger's list; size changes move it along. */
-    const resizes = new ResizeObserver(() => schedule());
+    function updateObserver(nav: HTMLElement | null) {
+      const target = nav && nav.isConnected ? nav : (document.body ?? document.documentElement);
+      const isNav = target === nav;
+      if (observingTarget === target && observingNav === isNav) return;
+      observer.disconnect();
+      observingTarget = target;
+      observingNav = isNav;
+      if (isNav) {
+        observer.observe(target, { childList: true, subtree: true, characterData: true });
+      } else {
+        // Only watch structural additions when nav is missing so typing in the composer does not trigger scans.
+        observer.observe(target, { childList: true, subtree: true });
+      }
+    }
+
+    // Register teardown immediately before any await so startup failures or early invalidation cannot leak.
+    ctx.onInvalidated(() => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      activeVt?.skipTransition?.();
+      activeVt = null;
+      cancelPendingNav();
+      observer.disconnect();
+      observingTarget = null;
+      for (const type of KEY_EVENTS) window.removeEventListener(type, guardKeys, true);
+      window.removeEventListener('blur', onWindowDismiss);
+      window.removeEventListener('resize', onWindowDismiss);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      unwatch.forEach((stop) => stop());
+      listen(null);
+      hoverLeave();
+      markMenuItem(null);
+      barMounted = false;
+      bar?.remove();
+      style?.remove();
+      const root = document.documentElement;
+      root.removeAttribute(FOLDER_VIEW);
+      root.removeAttribute(VIEW_TRANSITION);
+      for (const attr of [...Object.values(ROOT_FLAGS), 'data-mce-initials-style']) root.removeAttribute(attr);
+      for (const prop of ['--mce-dock-width', '--mce-initials-bg', '--mce-initials-fg']) root.style.removeProperty(prop);
+      document.querySelectorAll(`[${MENU_OPEN}]`).forEach((el) => el.removeAttribute(MENU_OPEN));
+      document.querySelectorAll(`[${A.labelled}]`).forEach((el) => {
+        el.removeAttribute('aria-label');
+        el.removeAttribute(A.labelled);
+      });
+      document.querySelectorAll(`[${A.item}] a[href*="/t/"][title]`).forEach((el) => el.removeAttribute('title'));
+      for (const attr of Object.values(A)) {
+        if (attr === A.own) continue;
+        document.querySelectorAll(`[${attr}]`).forEach((el) => el.removeAttribute(attr));
+      }
+      document.querySelectorAll(`[${A.own}]`).forEach((el) => el.remove());
+      ui.settings = { ...DEFAULT_SETTINGS };
+      ui.folders = [];
+      ui.activeFolder = null;
+      ui.threadNames = {};
+      ui.rows = [];
+      ui.seen = {};
+      ui.order = [];
+      ui.current = null;
+      ui.folderView = false;
+      ui.panel = null;
+      ui.picker = null;
+      ui.hover = null;
+    });
+
+    // Subscribe before initial storage read so updates during startup are never dropped.
+    const syncLatest = () => {
+      ui.settings = latestSettings;
+      ui.activeFolder = latestActiveFolder;
+      apply();
+    };
+
+    unwatch.push(
+      settingsItem.watch((v) => {
+        settingsWatched = true;
+        const next = normalizeSettings(v);
+        const layout = next.collapsed !== latestSettings.collapsed;
+        latestSettings = next;
+        hoverLeave();
+        if (layout) void transition(syncLatest, next.collapsed ? 'collapse' : 'expand');
+        else syncLatest();
+      }),
+      foldersItem.watch((v) => {
+        foldersWatched = true;
+        ui.folders = normalizeFolders(v);
+        if (ui.activeFolder && !ui.folders.some((f) => f.id === ui.activeFolder)) {
+          latestActiveFolder = null;
+          void activeFolderItem.setValue(null).catch(ignore);
+        }
+        forceRowSync = true;
+        schedule();
+      }),
+      activeFolderItem.watch((v) => {
+        activeWatched = true;
+        hoverLeave();
+        const swaps = folderViewFor(v, last?.nav ?? null, last?.listHost ?? null) !== ui.folderView;
+        latestActiveFolder = v;
+        if (swaps) void transition(syncLatest, 'swap');
+        else syncLatest();
+      }),
+      threadNamesItem.watch((v) => {
+        namesWatched = true;
+        ui.threadNames = sanitizeThreadNames(v);
+      }),
+    );
+
+    const [initialSettings, initialFolders, initialActiveFolder, initialThreadNames] = await Promise.all([
+      getSettings(),
+      getFolders(),
+      activeFolderItem.getValue(),
+      threadNamesItem.getValue(),
+    ]);
+    if (ctx.isInvalid) return;
+
+    if (!settingsWatched) {
+      ui.settings = initialSettings;
+      latestSettings = initialSettings;
+    }
+    if (!foldersWatched) ui.folders = initialFolders;
+    if (!activeWatched) {
+      ui.activeFolder = initialActiveFolder;
+      latestActiveFolder = initialActiveFolder;
+    }
+    if (!namesWatched) ui.threadNames = sanitizeThreadNames(initialThreadNames);
+
+    bar = await createShadowRootUi(ctx, {
+      name: 'messenger-extension-bar',
+      position: 'inline',
+      inheritStyles: true,
+      anchor: () => last?.listHost ?? null,
+      append: 'before',
+      onMount: (container) => mount(FolderBar, { target: container }),
+      onRemove: (app) => {
+        if (app) unmount(app);
+      },
+    });
+    if (ctx.isInvalid) {
+      bar.remove();
+      return;
+    }
+
+    style = document.createElement('style');
+    style.id = 'messenger-extension-page-style';
+    style.textContent = pageCss;
+    (document.head ?? document.documentElement).append(style);
+    bar.shadowHost.setAttribute(A.own, '');
+
+    function placeButtons(result: ScanResult) {
+      const header = result.nav ? findHeaderButtons(result.nav) : null;
+      if (header && (!privacyButton || !collapseButton)) {
+        privacyButton = cloneHeaderButton(header.template, 'Hide chat photos', ICON_EYE_OFF, () => {
+          void updateSettings((s) => ({ privacy: !s.privacy })).catch(ignore);
+        });
+        collapseButton = cloneHeaderButton(header.template, 'Collapse chat list', ICON_COLLAPSE, () => {
+          void updateSettings((s) => ({ collapsed: !s.collapsed })).catch(ignore);
+        });
+        buttons.append(privacyButton, collapseButton);
+      }
+      if (!privacyButton || !collapseButton) return;
+      const { collapsed, privacy } = ui.settings;
+
+      setButtonLabel(privacyButton, privacy ? 'Show chat photos' : 'Hide chat photos');
+      const privacyInner = privacyButton.firstElementChild as HTMLElement | null;
+      if (privacyInner) {
+        privacyInner.toggleAttribute('data-mce-on', privacy);
+        privacyInner.setAttribute('aria-pressed', String(privacy));
+      }
+
+      setButtonLabel(collapseButton, collapsed ? 'Expand chat list' : 'Collapse chat list');
+      setButtonIcon(collapseButton, collapsed ? 'expand' : 'collapse', collapsed ? ICON_EXPAND : ICON_COLLAPSE);
+
+      // Expanded: before Messenger's own buttons. Collapsed: keep buttons on top of the dock even if header is hidden/unmounted.
+      if (collapsed) {
+        const before = barMounted && bar ? bar.shadowHost : result.listHost;
+        if (before && buttons.nextElementSibling !== before) before.before(buttons);
+      } else if (header && (buttons.parentElement !== header.group || header.group.firstElementChild !== buttons)) {
+        header.group.prepend(buttons);
+      }
+    }
 
     function searching(nav: HTMLElement | null): boolean {
       const input = nav ? findSearchInput(nav) : null;
-      return !!input && (document.activeElement === input || !!input.value);
+      return !!input && (document.activeElement === input || !!searchInputValue(input));
     }
 
     function updatePanel(result: ScanResult) {
       const listHost = result.listHost;
-      if (!ui.folderView || !listHost || !barMounted) {
+      if (!ui.folderView || !listHost || !barMounted || !bar) {
         if (ui.panel) ui.panel = null;
         return;
       }
       const host = bar.shadowHost.getBoundingClientRect();
       const list = listHost.getBoundingClientRect();
-      // Messenger's rows are inset from the list (and leave room for its scrollbar); keep the last known inset.
       const link = result.rows[0]?.link.getBoundingClientRect();
+      const rtl = getComputedStyle(document.documentElement).direction === 'rtl';
+      const leftInset = link?.width ? Math.round(link.left - list.left) : undefined;
+      const rightInset = link?.width ? Math.round(list.right - link.right) : undefined;
       const box = {
         x: Math.round(list.left - host.left),
         y: Math.round(list.top - host.top),
         width: Math.round(list.width),
         height: Math.round(list.height),
-        start: link?.width ? Math.round(link.left - list.left) : (ui.panel?.start ?? 8),
-        end: link?.width ? Math.round(list.right - link.right) : (ui.panel?.end ?? 8),
+        start: (rtl ? rightInset : leftInset) ?? ui.panel?.start ?? 8,
+        end: (rtl ? leftInset : rightInset) ?? ui.panel?.end ?? 8,
       };
       const p = ui.panel;
       if (!p || (Object.keys(box) as (keyof typeof box)[]).some((k) => p[k] !== box[k])) ui.panel = box;
     }
 
-    // ---------- animated layout changes ----------
-
-    /**
-     * Run a layout change inside a view transition (see page.css). To collapse
-     * or expand, the chat list, conversation pane, header buttons and the
-     * photos in view are named so each morphs on its own; a swap crossfades.
-     */
     async function transition(update: () => void, kind: 'collapse' | 'expand' | 'swap') {
       const root = document.documentElement;
-      // Messenger's own header buttons (Facebook, new message) only exist while expanded.
-      // They fold into the collapse button and unfold out of it, so all four move as one set.
       const anchor = collapseButton?.firstElementChild ?? null;
       const header = kind !== 'swap' && last?.nav ? findHeaderButtons(last.nav) : null;
       const folding = header
@@ -271,13 +439,16 @@ export default defineContentScript({
         flushSync();
         const after = anchor?.getBoundingClientRect();
         if (!before.anchor || !after) return;
-        // Collapse: from each button to where the collapse button lands. Expand: from where it was to each button.
         fold = folding.map((el, i) => {
           const [ax, ay] = center(kind === 'collapse' ? after : before.anchor!);
           const [bx, by] = center(kind === 'collapse' ? before.folding[i]! : el.getBoundingClientRect());
           return { x: Math.round(ax - bx), y: Math.round(ay - by) };
         });
       };
+      if (activeVt) {
+        activeVt.skipTransition?.();
+        activeVt = null;
+      }
       if (!supportsViewTransition() || reducedMotion() || document.visibilityState !== 'visible' || root.hasAttribute(VIEW_TRANSITION)) {
         run();
         return;
@@ -296,8 +467,6 @@ export default defineContentScript({
         name(collapseButton?.firstElementChild, 'mce-btn-1', 'mce-btn');
         folding.forEach((el, i) => name(el, `mce-fold-${i}`, 'mce-fold'));
         if (!ui.folderView && last.rows.length) {
-          // A named element is drawn above the page without its ancestors' clipping, so only
-          // photos wholly inside the list's scroll area may glide; the rest move with the list.
           const nav = last.nav;
           const list = nav.getBoundingClientRect();
           let i = 0;
@@ -315,11 +484,13 @@ export default defineContentScript({
       root.setAttribute(VIEW_TRANSITION, kind);
       try {
         const vt = document.startViewTransition(run);
-        void vt.ready.then(() => animateFold(fold, kind)).catch(() => {});
+        activeVt = vt;
+        void vt.ready.then(() => animateFold(fold, kind)).catch(ignore);
         await vt.finished;
       } catch {
         if (!ran) run();
       } finally {
+        activeVt = null;
         for (const el of named) {
           el.style.removeProperty('view-transition-name');
           el.style.removeProperty('view-transition-class');
@@ -328,15 +499,14 @@ export default defineContentScript({
       }
     }
 
-    /** The part of the viewport where `el` can show: its clipping ancestors up to `stop`, intersected. */
     function visibleArea(el: Element, stop: Element) {
       let top = 0;
       let left = 0;
       let bottom = innerHeight;
       let right = innerWidth;
       for (let n = el.parentElement; n; n = n.parentElement) {
-        const style = getComputedStyle(n);
-        if (style.overflowX !== 'visible' || style.overflowY !== 'visible') {
+        const computed = getComputedStyle(n);
+        if (computed.overflowX !== 'visible' || computed.overflowY !== 'visible') {
           const r = n.getBoundingClientRect();
           top = Math.max(top, r.top);
           left = Math.max(left, r.left);
@@ -348,12 +518,11 @@ export default defineContentScript({
       return { top, left, bottom, right };
     }
 
-    /** Fold Messenger's header buttons into the collapse button, or unfold them out of it. */
     function animateFold(fold: { x: number; y: number }[], kind: 'collapse' | 'expand' | 'swap') {
       if (ctx.isInvalid) return;
-      const style = getComputedStyle(document.documentElement);
-      const spring = style.getPropertyValue('--mce-spring').trim() || 'ease';
-      const smooth = style.getPropertyValue('--mce-smooth').trim() || 'ease';
+      const computed = getComputedStyle(document.documentElement);
+      const spring = computed.getPropertyValue('--mce-spring').trim() || 'ease';
+      const smooth = computed.getPropertyValue('--mce-smooth').trim() || 'ease';
       fold.forEach(({ x, y }, i) => {
         const away = `translate(${x}px, ${y}px) scale(0.5)`;
         const animate = (pseudo: string, keyframes: Keyframe[], options: KeyframeAnimationOptions) => {
@@ -376,15 +545,16 @@ export default defineContentScript({
       });
     }
 
-    function folderViewFor(activeFolder: string | null, nav: HTMLElement | null) {
+    function folderViewFor(activeFolder: string | null, nav: HTMLElement | null, listHost: HTMLElement | null) {
       return Boolean(
-        ui.settings.showFolders && activeFolder && ui.folders.some((f) => f.id === activeFolder) && !searching(nav),
+        listHost &&
+          ui.settings.showFolders &&
+          activeFolder &&
+          ui.folders.some((f) => f.id === activeFolder) &&
+          !searching(nav),
       );
     }
 
-    // ---------- applying settings to the page ----------
-
-    /** Keep stored names of chats that are in folders up to date. */
     function rememberNames(rows: RowInfo[]) {
       const changed: Record<string, string> = {};
       for (const row of rows) {
@@ -394,8 +564,23 @@ export default defineContentScript({
         }
       }
       if (Object.keys(changed).length) {
-        void updateThreadNames((current) => ({ ...current, ...changed }));
+        void updateThreadNames((current) => ({ ...current, ...changed })).catch(ignore);
       }
+    }
+
+    function pruneSeenCache(order: string[], seen: Record<string, RowInfo>): { order: string[]; seen: Record<string, RowInfo> } {
+      if (order.length <= MAX_SEEN) return { order, seen };
+      const protectedIds = new Set(ui.folders.flatMap((f) => f.threadIds));
+      const nextOrder: string[] = [];
+      for (const id of order) {
+        if (nextOrder.length < MAX_SEEN || protectedIds.has(id)) nextOrder.push(id);
+      }
+      const keep = new Set(nextOrder);
+      const nextSeen: Record<string, RowInfo> = {};
+      for (const [id, info] of Object.entries(seen)) {
+        if (keep.has(id)) nextSeen[id] = info;
+      }
+      return { order: nextOrder, seen: nextSeen };
     }
 
     function setRootProperty(name: string, value: string) {
@@ -417,23 +602,23 @@ export default defineContentScript({
       setRootProperty('--mce-initials-bg', s.initialsColor);
       setRootProperty('--mce-initials-fg', textOn(s.initialsColor));
 
-      // With the hover card off, a collapsed dock still names each chat in a native tooltip.
       const result = scan(document, { titles: s.collapsed && !s.hoverPreview, labels: s.collapsed });
       last = result;
       listen(result.nav);
+      updateObserver(result.nav);
 
-      const folderView = folderViewFor(ui.activeFolder, result.nav);
+      const folderView = folderViewFor(ui.activeFolder, result.nav, result.listHost);
       if (ui.folderView !== folderView) ui.folderView = folderView;
       root.toggleAttribute(FOLDER_VIEW, folderView);
       const current = threadIdFromHref(location.pathname);
       if (ui.current !== current) ui.current = current;
 
-      if (result.listHost) {
+      if (result.listHost && bar) {
         if (!barMounted) {
           bar.mount();
           barMounted = true;
+          resizes.observe(bar.shadowHost);
         } else if (bar.shadowHost.nextElementSibling !== result.listHost) {
-          // Messenger re-rendered the sidebar: move the bar (and its live state) back into place.
           result.listHost.before(bar.shadowHost);
         }
         placeButtons(result);
@@ -452,20 +637,20 @@ export default defineContentScript({
         photos,
         path,
       }));
-      const key = JSON.stringify(rows);
-      if (key !== rowsKey) {
-        rowsKey = key;
+      if (forceRowSync || !rowsEqual(rows, prevRows)) {
+        forceRowSync = false;
+        prevRows = rows;
         ui.rows = rows;
-        // Remember every chat seen, so a folder can list chats Messenger has stopped rendering.
-        const seen = { ...ui.seen };
-        for (const row of rows) seen[row.threadId] = row;
-        ui.seen = seen;
-        ui.order = mergeOrder(ui.order, rows.map((r) => r.threadId));
+        const nextSeen = { ...ui.seen };
+        for (const row of rows) nextSeen[row.threadId] = row;
+        const nextOrder = mergeOrder(ui.order, rows.map((r) => r.threadId));
+        const pruned = pruneSeenCache(nextOrder, nextSeen);
+        ui.seen = pruned.seen;
+        ui.order = pruned.order;
         rememberNames(rows);
       }
     }
 
-    let rafId = 0;
     function schedule() {
       if (rafId || ctx.isInvalid) return;
       rafId = requestAnimationFrame(() => {
@@ -474,111 +659,11 @@ export default defineContentScript({
       });
     }
 
-    const syncLatest = () => {
-      ui.settings = latestSettings;
-      ui.activeFolder = latestActiveFolder;
-      apply();
-    };
-
-    const unwatch = [
-      settingsItem.watch((v) => {
-        const next = normalizeSettings(v);
-        const layout = next.collapsed !== latestSettings.collapsed;
-        latestSettings = next;
-        hoverLeave();
-        if (layout) void transition(syncLatest, next.collapsed ? 'collapse' : 'expand');
-        else syncLatest();
-      }),
-      foldersItem.watch((v) => {
-        ui.folders = v ?? [];
-        if (ui.activeFolder && !ui.folders.some((f) => f.id === ui.activeFolder)) {
-          latestActiveFolder = null;
-          void activeFolderItem.setValue(null);
-        }
-        rowsKey = '';
-        schedule();
-      }),
-      activeFolderItem.watch((v) => {
-        // Between "All" and a folder the lists swap, so the page crossfades; between folders the rows move themselves.
-        const swaps = folderViewFor(v, last?.nav ?? null) !== ui.folderView;
-        latestActiveFolder = v;
-        if (swaps) void transition(syncLatest, 'swap');
-        else syncLatest();
-      }),
-      threadNamesItem.watch((v) => {
-        ui.threadNames = sanitizeThreadNames(v);
-      }),
-    ];
-
-    // ---------- typing in the extension's own text fields ----------
-
-    /*
-     * Messenger has single-key shortcuts. Its handlers see a keypress in a shadow
-     * root as coming from the shadow host, not from a text field, so they take
-     * letters as shortcuts and cancel them. The window's capture phase runs before
-     * any of Messenger's listeners: key events from our fields stop there, so the
-     * browser still types the character, and a copy that stays inside the shadow
-     * root (composed: false) is sent to the field for our own handlers (Enter to
-     * save). Escape is left alone so it still closes our menus.
-     */
-    const KEY_EVENTS = ['keydown', 'keypress', 'keyup'] as const;
-    const guardKeys = (e: KeyboardEvent) => {
-      if (!e.isTrusted || e.key === 'Escape') return;
-      const field = e.composedPath()[0];
-      if (!(field instanceof HTMLElement) || !bar.shadowHost.shadowRoot?.contains(field)) return;
-      if (!field.matches('input, textarea, [contenteditable=""], [contenteditable="true"]')) return;
-      e.stopImmediatePropagation();
-      const copy = new KeyboardEvent(e.type, {
-        key: e.key,
-        code: e.code,
-        location: e.location,
-        repeat: e.repeat,
-        isComposing: e.isComposing,
-        ctrlKey: e.ctrlKey,
-        shiftKey: e.shiftKey,
-        altKey: e.altKey,
-        metaKey: e.metaKey,
-        bubbles: true,
-        cancelable: true,
-        composed: false,
-      });
-      // A handler that cancels the copy (say, Enter in a form) cancels the real key too.
-      if (!field.dispatchEvent(copy)) e.preventDefault();
-    };
     for (const type of KEY_EVENTS) window.addEventListener(type, guardKeys, true);
+    window.addEventListener('blur', onWindowDismiss);
+    window.addEventListener('resize', onWindowDismiss);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
-    const observer = new MutationObserver(schedule);
-    observer.observe(document.body ?? document.documentElement, { childList: true, subtree: true, characterData: true });
     apply();
-
-    ctx.onInvalidated(() => {
-      if (rafId) {
-        cancelAnimationFrame(rafId);
-        rafId = 0;
-      }
-      cancelPendingNav();
-      observer.disconnect();
-      for (const type of KEY_EVENTS) window.removeEventListener(type, guardKeys, true);
-      unwatch.forEach((stop) => stop());
-      listen(null);
-      hoverLeave();
-      markMenuItem(null);
-      ui.picker = null;
-      ui.panel = null;
-      barMounted = false;
-      const root = document.documentElement;
-      root.removeAttribute(FOLDER_VIEW);
-      root.removeAttribute(VIEW_TRANSITION);
-      bar.remove();
-      style.remove();
-      for (const attr of [...Object.values(ROOT_FLAGS), 'data-mce-initials-style']) root.removeAttribute(attr);
-      for (const prop of ['--mce-dock-width', '--mce-initials-bg', '--mce-initials-fg']) root.style.removeProperty(prop);
-      document.querySelectorAll(`[${MENU_OPEN}]`).forEach((el) => el.removeAttribute(MENU_OPEN));
-      document.querySelectorAll(`[${A.labelled}]`).forEach((el) => {
-        el.removeAttribute('aria-label');
-        el.removeAttribute(A.labelled);
-      });
-      document.querySelectorAll(`[${A.own}]`).forEach((el) => el.remove());
-    });
   },
 });
