@@ -66,7 +66,13 @@ export function messengerPage(chats: FakeChat[]): string {
   <div role="navigation" aria-label="Inbox switcher"><a href="https://www.messenger.com/t/">Chats</a></div>
   <div role="navigation" aria-label="Thread list">
     <div>
-      <div><div><h1><span dir="auto"><a href="https://www.messenger.com/t/">Chats</a></span></h1></div></div>
+      <div><div>
+        <div><h1><span dir="auto"><a href="https://www.messenger.com/t/">Chats</a></span></h1></div>
+        <div><div class="group">
+          <span class="btn-wrap"><a aria-label="Facebook" href="https://www.facebook.com/" role="link" tabindex="0"><div><svg width="20" height="20"><path></path></svg></div><div>3 notifications</div></a></span>
+          <span class="btn-wrap"><div aria-label="Start a new message" role="button" tabindex="0" class="x1 x2"><svg width="20" height="20" class="icon" style="--x-color: var(--primary-icon);"><path></path></svg><div role="none" class="overlay"></div></div></span>
+        </div></div>
+      </div></div>
       <div><div><input role="combobox" aria-label="Search Messenger"></div></div>
       <div><div data-visualcompletion="ignore"></div></div>
       <div><div><div aria-label="Chats" role="grid"><div><div><div></div>

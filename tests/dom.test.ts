@@ -1,6 +1,15 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { A, applyFilter, ensureFolderButtons, findThreadList, scan } from '../src/entrypoints/content/dom';
+import {
+  A,
+  applyFilter,
+  cloneHeaderButton,
+  ensureFolderButtons,
+  findHeaderButtons,
+  findThreadList,
+  scan,
+  setButtonIcon,
+} from '../src/entrypoints/content/dom';
 import { CHATS, messengerPage } from './fixtures/messenger';
 
 beforeEach(() => {
@@ -84,5 +93,41 @@ describe('ensureFolderButtons', () => {
     expect(buttons).toHaveLength(4);
     buttons[2]!.click();
     expect(onClick).toHaveBeenCalledWith('2001', buttons[2]);
+  });
+});
+
+describe('header buttons', () => {
+  it("finds Messenger's new-message button and its group", () => {
+    const { nav } = scan();
+    const found = findHeaderButtons(nav!);
+    expect(found?.template.querySelector('[aria-label="Start a new message"]')).not.toBeNull();
+    expect(found?.group.classList.contains('group')).toBe(true);
+  });
+
+  it('copies the button with its classes, a new icon, label and click handler', () => {
+    const { nav } = scan();
+    const { template } = findHeaderButtons(nav!)!;
+    const onClick = vi.fn();
+    const copy = cloneHeaderButton(template, 'ChatDock', '<svg viewBox="0 0 20 20"><circle r="2"></circle></svg>', onClick);
+    const button = copy.firstElementChild as HTMLElement;
+    expect(copy.hasAttribute(A.own)).toBe(true);
+    expect(button.getAttribute('aria-label')).toBe('ChatDock');
+    expect(button.className).toBe('x1 x2');
+    const svg = button.querySelector('svg')!;
+    expect(svg.querySelector('circle')).not.toBeNull();
+    expect(svg.getAttribute('class')).toBe('icon');
+    expect(svg.getAttribute('style')).toContain('--x-color');
+    expect(button.querySelector('[role="none"]')).not.toBeNull();
+    button.click();
+    expect(onClick).toHaveBeenCalledWith(button);
+
+    setButtonIcon(copy, 'expand', '<svg viewBox="0 0 20 20"><rect width="2" height="2"></rect></svg>');
+    expect(svg.querySelector('rect')).not.toBeNull();
+    expect(svg.getAttribute('data-mce-icon')).toBe('expand');
+  });
+
+  it('does not treat the header as part of the chat list', () => {
+    const { rows } = scan();
+    expect(rows).toHaveLength(4);
   });
 });
