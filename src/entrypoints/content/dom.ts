@@ -1,0 +1,248 @@
+/**
+ * Finds Messenger's chat list and tags its parts with data-mce-* attributes.
+ *
+ * Messenger's class names are generated and change often, so nothing here
+ * relies on them. It uses ARIA roles (navigation > grid > row), chat links
+ * (/t/<id> and /e2ee/t/<id>) and the shape of each row instead. The styles in
+ * page.css then target only the data-mce-* attributes.
+ *
+ * Every write is skipped when the value is already right, so running scan()
+ * again from a MutationObserver settles after one pass instead of looping.
+ */
+import { colorFor, initials, threadIdFromHref } from '@/lib/text';
+
+export const A = {
+  nav: 'data-mce-nav',
+  chrome: 'data-mce-chrome',
+  listHost: 'data-mce-list-host',
+  item: 'data-mce-item',
+  thread: 'data-mce-thread',
+  unread: 'data-mce-unread',
+  hidden: 'data-mce-hidden',
+  avatarCol: 'data-mce-avatar-col',
+  avatar: 'data-mce-avatar',
+  textCol: 'data-mce-text-col',
+  sideCol: 'data-mce-side-col',
+  options: 'data-mce-options',
+  name: 'data-mce-name',
+  preview: 'data-mce-preview',
+  initials: 'data-mce-initials',
+  folderBtn: 'data-mce-folder-btn',
+  own: 'data-mce-own',
+} as const;
+
+const ROW_LINK = '[role="row"] a[href*="/t/"]';
+
+export interface ChatRow {
+  threadId: string;
+  name: string;
+  unread: boolean;
+  /** Direct child of the list container: the element that is shown or hidden. */
+  item: HTMLElement;
+  link: HTMLAnchorElement;
+}
+
+export interface ScanResult {
+  nav: HTMLElement | null;
+  /** Child of the nav that holds the chat grid; the folder bar goes before it. */
+  listHost: HTMLElement | null;
+  rows: ChatRow[];
+}
+
+function setAttr(el: Element, name: string, value: string | null) {
+  if (value === null) {
+    if (el.hasAttribute(name)) el.removeAttribute(name);
+  } else if (el.getAttribute(name) !== value) {
+    el.setAttribute(name, value);
+  }
+}
+
+/** The thread list: the navigation landmark that contains chat rows. */
+export function findThreadList(doc: Document = document): HTMLElement | null {
+  for (const link of doc.querySelectorAll<HTMLAnchorElement>(ROW_LINK)) {
+    const nav = link.closest<HTMLElement>('[role="navigation"]');
+    if (nav) return nav;
+  }
+  return null;
+}
+
+/** Text as shown, with emoji images turned back into their alt text. */
+export function visibleText(el: Element): string {
+  let out = '';
+  const walk = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      out += node.textContent ?? '';
+    } else if (node instanceof HTMLImageElement) {
+      out += node.alt;
+    } else if (node instanceof Element && !node.hasAttribute(A.own)) {
+      node.childNodes.forEach(walk);
+    }
+  };
+  walk(el);
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+/** The first span[dir=auto] in a chat link holds the chat name. */
+function nameElement(link: HTMLAnchorElement): HTMLElement | null {
+  return link.querySelector<HTMLElement>('span[dir="auto"]');
+}
+
+/** Group chats carry a hidden "Group chat: …" label next to an aria-hidden visible copy. */
+export function chatName(link: HTMLAnchorElement): string {
+  const el = nameElement(link);
+  if (!el) return '';
+  const visible = el.querySelector('span[aria-hidden="true"]') ?? el;
+  return visibleText(visible);
+}
+
+/** Child of `ancestor` on the path down to `el`. */
+function childOn(ancestor: Element, el: Element): HTMLElement | null {
+  let node: Element | null = el;
+  while (node && node.parentElement !== ancestor) node = node.parentElement;
+  return node as HTMLElement | null;
+}
+
+function commonAncestor(a: Element, b: Element): Element | null {
+  const seen = new Set<Element>();
+  for (let n: Element | null = a; n; n = n.parentElement) seen.add(n);
+  for (let n: Element | null = b; n; n = n.parentElement) if (seen.has(n)) return n;
+  return null;
+}
+
+/** Tag the avatar, text and side columns of one row. Returns whether the row is unread. */
+function tagColumns(link: HTMLAnchorElement, name: string): boolean {
+  const avatar = link.querySelector<HTMLElement>('[data-visualcompletion="ignore-dynamic"]');
+  const nameEl = nameElement(link);
+  if (!avatar || !nameEl) return false;
+
+  // Climb from the avatar until the next parent also holds the name: that parent is the row's flex line.
+  let avatarCol: HTMLElement = avatar;
+  while (avatarCol.parentElement && avatarCol.parentElement !== link && !avatarCol.parentElement.contains(nameEl)) {
+    avatarCol = avatarCol.parentElement;
+  }
+  const line = avatarCol.parentElement;
+  if (!line) return false;
+
+  setAttr(avatar, A.avatar, '');
+  setAttr(avatarCol, A.avatarCol, '');
+  let unread = false;
+  for (const col of Array.from(line.children)) {
+    if (col === avatarCol || col.hasAttribute(A.own)) continue;
+    if (col.contains(nameEl)) {
+      setAttr(col, A.textCol, '');
+    } else {
+      setAttr(col, A.sideCol, '');
+      // The blue unread dot is an aria-hidden button in the side column.
+      if (col.querySelector('[role="button"][aria-hidden="true"]')) unread = true;
+    }
+  }
+
+  // Name, then a spacer, then the preview line ("Sam: see you there · 19h").
+  setAttr(nameEl, A.name, '');
+  const block = nameEl.parentElement;
+  const preview = block?.lastElementChild;
+  if (preview && preview !== nameEl && !preview.contains(nameEl)) setAttr(preview, A.preview, '');
+
+  // Initials badge used by privacy mode (hidden by CSS otherwise).
+  let badge = avatar.querySelector<HTMLElement>(`:scope > [${A.initials}]`);
+  if (!badge) {
+    badge = document.createElement('span');
+    badge.setAttribute(A.initials, '');
+    badge.setAttribute(A.own, '');
+    badge.setAttribute('aria-hidden', 'true');
+    avatar.append(badge);
+  }
+  const text = initials(name);
+  if (badge.textContent !== text) badge.textContent = text;
+  const bg = colorFor(name);
+  if (badge.style.getPropertyValue('--mce-badge') !== bg) badge.style.setProperty('--mce-badge', bg);
+
+  return unread;
+}
+
+/** Find the chat list and tag everything. Safe to call as often as needed. */
+export function scan(doc: Document = document): ScanResult {
+  const nav = findThreadList(doc);
+  if (!nav) return { nav: null, listHost: null, rows: [] };
+  setAttr(nav, A.nav, '');
+
+  const links = Array.from(nav.querySelectorAll<HTMLAnchorElement>(ROW_LINK));
+  const rowEls = links.map((l) => l.closest<HTMLElement>('[role="row"]')!);
+
+  // The list container is the closest element holding every row; its children are the items.
+  let container: Element | null = rowEls[0]?.parentElement ?? null;
+  if (rowEls.length > 1) {
+    container = rowEls.slice(1).reduce<Element | null>((acc, el) => (acc ? commonAncestor(acc, el) : null), rowEls[0]!);
+  }
+
+  // The nav child holding the grid; every other nav child is header chrome (title, search, tabs).
+  const grid = links[0]?.closest('[role="grid"]') ?? container;
+  const listHost = grid ? childOn(nav, grid) : null;
+  for (const child of Array.from(nav.children)) {
+    if (child.hasAttribute(A.own)) continue;
+    setAttr(child, A.chrome, child === listHost ? null : '');
+    setAttr(child, A.listHost, child === listHost ? '' : null);
+  }
+
+  const rows: ChatRow[] = [];
+  links.forEach((link, i) => {
+    const threadId = threadIdFromHref(link.getAttribute('href'));
+    const rowEl = rowEls[i]!;
+    const item = (container && container !== rowEl && childOn(container, rowEl)) || rowEl;
+    if (!threadId) return;
+
+    const name = chatName(link);
+    setAttr(item, A.item, '');
+    setAttr(item, A.thread, threadId);
+    if (name && link.title !== name) link.title = name;
+
+    // The second gridcell holds Messenger's "More options" button.
+    const cells = rowEl.querySelectorAll(':scope > [role="gridcell"], :scope > * > [role="gridcell"]');
+    for (const cell of Array.from(cells).slice(1)) setAttr(cell, A.options, '');
+
+    const unread = tagColumns(link, name);
+    setAttr(item, A.unread, unread ? '' : null);
+    rows.push({ threadId, name, unread, item, link });
+  });
+
+  return { nav, listHost, rows };
+}
+
+/** Show only the rows whose thread is in `visible`; null shows every row. */
+export function applyFilter(rows: ChatRow[], visible: Set<string> | null) {
+  for (const row of rows) {
+    setAttr(row.item, A.hidden, visible && !visible.has(row.threadId) ? '' : null);
+  }
+}
+
+/** Put a folder button on each row (hover to see it). Clicks go to `onClick`. */
+export function ensureFolderButtons(
+  rows: ChatRow[],
+  label: string,
+  onClick: (threadId: string, button: HTMLElement) => void,
+) {
+  for (const row of rows) {
+    let btn = row.item.querySelector<HTMLButtonElement>(`:scope > [${A.folderBtn}]`);
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute(A.folderBtn, '');
+      btn.setAttribute(A.own, '');
+      btn.innerHTML =
+        '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3 5.5A1.5 1.5 0 0 1 4.5 4h3.6l1.6 1.6h5.8A1.5 1.5 0 0 1 17 7.1v7.4a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5z"/></svg>';
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        // Read the id at click time: Messenger may reuse a row element for another chat.
+        const button = e.currentTarget as HTMLElement;
+        const id = button.closest(`[${A.item}]`)?.getAttribute(A.thread);
+        if (id) onClick(id, button);
+      });
+      row.item.append(btn);
+    }
+    if (btn.getAttribute('aria-label') !== label) {
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+    }
+  }
+}
