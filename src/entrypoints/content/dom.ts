@@ -109,6 +109,21 @@ function commonAncestor(a: Element, b: Element): Element | null {
   return null;
 }
 
+const HEADER_PARTS = 'h1, h2, [role="heading"], input, [role="combobox"], [role="search"]';
+
+function findListHost(nav: HTMLElement, grid: Element): HTMLElement {
+  let node = grid as HTMLElement;
+  while (node.parentElement && node.parentElement !== nav) {
+    const parent = node.parentElement;
+    const holdsHeader = Array.from(parent.children).some(
+      (sib) => sib !== node && !sib.hasAttribute(A.own) && (sib.matches(HEADER_PARTS) || sib.querySelector(HEADER_PARTS)),
+    );
+    if (holdsHeader) break;
+    node = parent;
+  }
+  return node;
+}
+
 /** Tag the avatar, text and side columns of one row. Returns whether the row is unread. */
 function tagColumns(link: HTMLAnchorElement, name: string): boolean {
   const avatar = link.querySelector<HTMLElement>('[data-visualcompletion="ignore-dynamic"]');
@@ -175,13 +190,16 @@ export function scan(doc: Document = document): ScanResult {
     container = rowEls.slice(1).reduce<Element | null>((acc, el) => (acc ? commonAncestor(acc, el) : null), rowEls[0]!);
   }
 
-  // The nav child holding the grid; every other nav child is header chrome (title, search, tabs).
+  // The list host is the outermost wrapper of the grid that holds no header parts (title, search).
+  // Its siblings are the header chrome that the collapsed dock hides.
   const grid = links[0]?.closest('[role="grid"]') ?? container;
-  const listHost = grid ? childOn(nav, grid) : null;
-  for (const child of Array.from(nav.children)) {
-    if (child.hasAttribute(A.own)) continue;
-    setAttr(child, A.chrome, child === listHost ? null : '');
-    setAttr(child, A.listHost, child === listHost ? '' : null);
+  const listHost = grid ? findListHost(nav, grid) : null;
+  if (listHost?.parentElement) {
+    for (const child of Array.from(listHost.parentElement.children)) {
+      if (child.hasAttribute(A.own) || child.tagName === 'STYLE') continue;
+      setAttr(child, A.chrome, child === listHost ? null : '');
+      setAttr(child, A.listHost, child === listHost ? '' : null);
+    }
   }
 
   const rows: ChatRow[] = [];

@@ -23,7 +23,11 @@ describe('scan', () => {
     const { nav, listHost, rows } = scan();
     expect(nav?.hasAttribute(A.nav)).toBe(true);
     expect(listHost?.querySelector('[role="grid"]')).not.toBeNull();
-    expect(nav!.querySelectorAll(`:scope > [${A.chrome}]`)).toHaveLength(2);
+    expect(listHost?.parentElement?.parentElement).toBe(nav);
+    const chrome = nav!.querySelectorAll(`[${A.chrome}]`);
+    expect(chrome).toHaveLength(3);
+    expect(chrome[0]!.querySelector('h1')).not.toBeNull();
+    expect(chrome[1]!.querySelector('input')).not.toBeNull();
     const item = rows[1]!.item;
     expect(item.getAttribute(A.thread)).toBe('1002');
     expect(item.hasAttribute(A.unread)).toBe(true);

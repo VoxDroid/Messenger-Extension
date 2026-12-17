@@ -65,11 +65,14 @@ export function messengerPage(chats: FakeChat[]): string {
   return `
   <div role="navigation" aria-label="Inbox switcher"><a href="https://www.messenger.com/t/">Chats</a></div>
   <div role="navigation" aria-label="Thread list">
-    <div><h1><span dir="auto"><a href="https://www.messenger.com/t/">Chats</a></span></h1></div>
-    <div><input role="combobox" aria-label="Search Messenger"></div>
-    <div><div aria-label="Chats" role="grid"><div><div><div></div>
-      <div>${chats.map(rowMarkup).join('')}</div>
-    </div></div></div></div>
+    <div>
+      <div><div><h1><span dir="auto"><a href="https://www.messenger.com/t/">Chats</a></span></h1></div></div>
+      <div><div><input role="combobox" aria-label="Search Messenger"></div></div>
+      <div><div data-visualcompletion="ignore"></div></div>
+      <div><div><div aria-label="Chats" role="grid"><div><div><div></div>
+        <div>${chats.map(rowMarkup).join('')}</div>
+      </div></div></div></div></div>
+    </div>
   </div>
   <div role="main"><div role="grid"><div role="row"><a href="https://www.messenger.com/t/999/">not a chat row</a></div></div></div>`;
 }
