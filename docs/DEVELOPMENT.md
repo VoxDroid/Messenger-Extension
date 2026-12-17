@@ -46,9 +46,15 @@ It renders a 1024 px master with a transparent background, then scales it with O
 
 ## Releasing
 
-1. Bump `version` in `package.json` and add an entry to `CHANGELOG.md`.
-2. `pnpm test && pnpm check && pnpm zip:all`.
-3. The zips in `.output/` are ready for the Chrome Web Store, Microsoft Edge Add-ons and addons.mozilla.org. Firefox also needs the sources zip that `wxt zip -b firefox` writes next to it.
+Releases are built by GitHub Actions (`.github/workflows/release.yml`):
+
+1. Bump `version` in `package.json` and add a `## <version> (<date>)` entry to `CHANGELOG.md`. Commit and push.
+2. Tag the commit and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+3. The workflow runs the tests and the type check, checks that the tag matches `package.json`, builds the Chrome, Edge and Firefox zips plus the sources zip, and publishes a GitHub release with that version's changelog entry as its notes.
+
+Every push to `main` also refreshes the **Unreleased** pre-release: the same zips built from the latest commit, named `messenger-extension-unreleased-<browser>.zip` so their download links stay the same.
+
+The zips are also what the Chrome Web Store, Microsoft Edge Add-ons and addons.mozilla.org take. Firefox needs the sources zip next to the Firefox one. To build them locally: `pnpm test && pnpm check && pnpm zip:all`.
 
 ## Conventions
 

@@ -56,7 +56,9 @@ Shortcuts can be changed at `chrome://extensions/shortcuts` (Chrome, Edge) or *M
 
 ## Install
 
-Messenger Extension is not in the browser stores yet. Build it from source (see [Development](#development)), or download a zip from the [Releases](../../releases) page when one is published.
+Messenger Extension is not in the browser stores yet. Download a zip from the [latest release](../../releases/latest), or try the newest changes from the [Unreleased](../../releases/tag/unreleased) builds, which are refreshed on every push to `main`. You can also build it from source (see [Development](#development)).
+
+Use the folder steps below with an unzipped download instead of `.output/…`; Firefox takes the zip as it is.
 
 ### Chrome, Edge and other Chromium browsers
 
