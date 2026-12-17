@@ -2,7 +2,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   A,
-  applyFilter,
   cloneHeaderButton,
   findHeaderButtons,
   findThreadList,
@@ -74,16 +73,6 @@ describe('scan', () => {
   });
 });
 
-describe('applyFilter', () => {
-  it('hides rows outside the folder and shows all again with null', () => {
-    const { rows } = scan();
-    applyFilter(rows, new Set(['2001']));
-    expect(rows.filter((r) => !r.item.hasAttribute(A.hidden)).map((r) => r.threadId)).toEqual(['2001']);
-    applyFilter(rows, null);
-    expect(document.querySelectorAll(`[${A.hidden}]`)).toHaveLength(0);
-  });
-});
-
 describe('hover preview', () => {
   it('finds the chat row an event happened on', () => {
     const { rows } = scan();
@@ -102,6 +91,20 @@ describe('hover preview', () => {
       unread: true,
     });
     expect(previewOf(rows[2]!.item)).toMatchObject({ threadId: '2001', text: 'You: ok', unread: false });
+  });
+
+  it('keeps what each row showed for the folder list', () => {
+    const { rows } = scan();
+    expect(rows[1]).toMatchObject({ text: 'Ana: see you', time: 'a day ago', ago: '1d', path: '/t/1002/' });
+    expect(rows[2]!.path).toBe('/e2ee/t/2001/');
+  });
+
+  it('reads photo URLs from the avatar', () => {
+    const img = document.querySelectorAll<HTMLImageElement>('[role="row"] img[alt=""]')[0]!;
+    img.src = 'https://scontent.example/photo.jpg';
+    const { rows } = scan();
+    expect(rows[0]!.photos).toEqual(['https://scontent.example/photo.jpg']);
+    expect(rows[1]!.photos).toEqual([]);
   });
 
   it('puts chat names in link titles only when asked', () => {

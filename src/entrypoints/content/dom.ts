@@ -18,7 +18,6 @@ export const A = {
   item: 'data-mce-item',
   thread: 'data-mce-thread',
   unread: 'data-mce-unread',
-  hidden: 'data-mce-hidden',
   avatarCol: 'data-mce-avatar-col',
   avatar: 'data-mce-avatar',
   textCol: 'data-mce-text-col',
@@ -45,6 +44,14 @@ export interface ChatRow {
   threadId: string;
   name: string;
   unread: boolean;
+  /** Whole last-message text, Messenger's time label ("19 hours ago") and its short form ("19h"). */
+  text: string;
+  time: string;
+  ago: string;
+  /** The link's path, such as /t/123/ or /e2ee/t/123/. */
+  path: string;
+  /** Photo URLs drawn in the avatar: one for a person, two for most group chats. */
+  photos: string[];
   /** Direct child of the list container: the element that is shown or hidden. */
   item: HTMLElement;
   link: HTMLAnchorElement;
@@ -244,7 +251,9 @@ export function scan(doc: Document = document, options: ScanOptions = {}): ScanR
 
     const unread = tagColumns(link, name);
     setAttr(item, A.unread, unread ? '' : null);
-    rows.push({ threadId, name, unread, item, link });
+    const { text, time, ago } = lastMessage(item);
+    const path = new URL(link.getAttribute('href') ?? '', 'https://www.messenger.com').pathname;
+    rows.push({ threadId, name, unread, text, time, ago, path, photos: photosOf(link), item, link });
   });
 
   return { nav, listHost, rows };
@@ -338,18 +347,56 @@ export function setButtonIcon(wrapper: HTMLElement, name: string, iconSvg: strin
   svg.setAttribute('data-mce-icon', name);
 }
 
-/** Show only the rows whose thread is in `visible`; null shows every row. */
-export function applyFilter(rows: ChatRow[], visible: Set<string> | null) {
-  for (const row of rows) {
-    setAttr(row.item, A.hidden, visible && !visible.has(row.threadId) ? '' : null);
-  }
-}
-
 /** The chat row an event happened on, if any. */
 export function itemAt(target: EventTarget | null): HTMLElement | null {
   const el = target instanceof Element ? target : null;
   const item = el?.closest<HTMLElement>(`[${A.item}]`);
   return item?.hasAttribute(A.thread) ? item : null;
+}
+
+/** Image URLs inside a row's avatar (img or SVG image), in paint order. */
+export function photosOf(link: Element): string[] {
+  const avatar = link.querySelector(`[${A.avatar}]`);
+  if (!avatar) return [];
+  const urls: string[] = [];
+  for (const el of Array.from(avatar.querySelectorAll('img, image'))) {
+    const url = el instanceof HTMLImageElement ? el.currentSrc || el.src : el.getAttribute('href') || el.getAttribute('xlink:href');
+    if (url && /^https?:\/\//.test(url) && !urls.includes(url)) urls.push(url);
+  }
+  return urls.slice(0, 2);
+}
+
+function lastMessage(item: Element): { text: string; time: string; ago: string } {
+  const line = item.querySelector(`[${A.preview}]`);
+  // The message is the first span[dir=auto] of the line; screen-reader labels such as "Unread message:" sit outside it.
+  const message = line?.querySelector('span[dir="auto"]');
+  const abbr = line?.querySelector('abbr');
+  return {
+    text: message ? visibleText(message) : '',
+    time: abbr?.getAttribute('aria-label') ?? abbr?.textContent ?? '',
+    ago: abbr?.textContent?.trim() ?? '',
+  };
+}
+
+/** Messenger's search box in the chat list header. */
+export function findSearchInput(nav: HTMLElement): HTMLInputElement | null {
+  return nav.querySelector<HTMLInputElement>('input[type="search"], [role="combobox"]');
+}
+
+/**
+ * The conversation pane: the child of the nav's and main's closest common
+ * ancestor that holds [role=main]. Used to animate it alongside the chat list.
+ */
+export function findPane(nav: HTMLElement, doc: Document = document): HTMLElement | null {
+  const main = doc.querySelector('[role="main"]');
+  if (!main) return null;
+  let node: Element | null = nav;
+  while (node && !node.contains(main)) {
+    const parent: HTMLElement | null = node.parentElement;
+    if (parent?.contains(main)) return childOn(parent, main);
+    node = parent;
+  }
+  return null;
 }
 
 export interface Preview {
@@ -366,15 +413,6 @@ export function previewOf(item: HTMLElement): Preview | null {
   const threadId = item.getAttribute(A.thread);
   const link = item.querySelector<HTMLAnchorElement>('a[href*="/t/"]');
   if (!threadId || !link) return null;
-  const line = item.querySelector(`[${A.preview}]`);
-  // The message is the first span[dir=auto] of the line; screen-reader labels such as "Unread message:" sit outside it.
-  const message = line?.querySelector('span[dir="auto"]');
-  const abbr = line?.querySelector('abbr');
-  return {
-    threadId,
-    name: chatName(link),
-    text: message ? visibleText(message) : '',
-    time: abbr?.getAttribute('aria-label') ?? abbr?.textContent ?? '',
-    unread: item.hasAttribute(A.unread),
-  };
+  const { text, time } = lastMessage(item);
+  return { threadId, name: chatName(link), text, time, unread: item.hasAttribute(A.unread) };
 }
