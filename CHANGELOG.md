@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fix: some letters could not be typed in folder names. Messenger's single-key shortcuts took them, because they saw the key coming from the extension's container rather than a text field.
+- Fix: collapsing or expanding a list scrolled far down showed chat photos floating over the header.
+- Glass initials blur the photo itself instead of using a background blur per chat, which is much lighter on the graphics card.
+- The header buttons move as one set when collapsing and expanding.
+
 ## 0.1.0 (2026-12-17)
 
 First version.

@@ -477,12 +477,50 @@ export default defineContentScript({
       }),
     ];
 
+    // ---------- typing in the extension's own text fields ----------
+
+    /*
+     * Messenger has single-key shortcuts. Its handlers see a keypress in a shadow
+     * root as coming from the shadow host, not from a text field, so they take
+     * letters as shortcuts and cancel them. The window's capture phase runs before
+     * any of Messenger's listeners: key events from our fields stop there, so the
+     * browser still types the character, and a copy that stays inside the shadow
+     * root (composed: false) is sent to the field for our own handlers (Enter to
+     * save). Escape is left alone so it still closes our menus.
+     */
+    const KEY_EVENTS = ['keydown', 'keypress', 'keyup'] as const;
+    const guardKeys = (e: KeyboardEvent) => {
+      if (!e.isTrusted || e.key === 'Escape') return;
+      const field = e.composedPath()[0];
+      if (!(field instanceof HTMLElement) || !bar.shadowHost.shadowRoot?.contains(field)) return;
+      if (!field.matches('input, textarea, [contenteditable=""], [contenteditable="true"]')) return;
+      e.stopImmediatePropagation();
+      const copy = new KeyboardEvent(e.type, {
+        key: e.key,
+        code: e.code,
+        location: e.location,
+        repeat: e.repeat,
+        isComposing: e.isComposing,
+        ctrlKey: e.ctrlKey,
+        shiftKey: e.shiftKey,
+        altKey: e.altKey,
+        metaKey: e.metaKey,
+        bubbles: true,
+        cancelable: true,
+        composed: false,
+      });
+      // A handler that cancels the copy (say, Enter in a form) cancels the real key too.
+      if (!field.dispatchEvent(copy)) e.preventDefault();
+    };
+    for (const type of KEY_EVENTS) window.addEventListener(type, guardKeys, true);
+
     const observer = new MutationObserver(schedule);
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
     apply();
 
     ctx.onInvalidated(() => {
       observer.disconnect();
+      for (const type of KEY_EVENTS) window.removeEventListener(type, guardKeys, true);
       unwatch.forEach((stop) => stop());
       listen(null);
       hoverLeave();
