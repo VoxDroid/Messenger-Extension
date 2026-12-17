@@ -5,7 +5,9 @@
   another chat glides the open card to it.
 -->
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { placePopover, hidePopover } from './actions';
+  import { hoverLeave } from './hover';
   import { ui, type Hover } from './state.svelte';
 
   let el = $state<HTMLElement>();
@@ -21,6 +23,8 @@
     if (hover && el) placePopover(el, hover.x, hover.y);
     else hidePopover(el);
   });
+
+  onDestroy(hoverLeave);
 </script>
 
 <div class="card" popover="manual" bind:this={el} role="tooltip">

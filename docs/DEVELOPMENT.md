@@ -21,7 +21,8 @@ The dev browser uses a fresh profile, so log in to messenger.com there once. To 
 ## Checks
 
 ```sh
-pnpm test           # Vitest: pure helpers and DOM tests (happy-dom)
+pnpm test           # Vitest: helpers, DOM, background, content script, and Svelte components (happy-dom)
+pnpm test:coverage  # Vitest with V8 coverage (enforces 100% line coverage across src/)
 pnpm check          # svelte-check over all Svelte and TypeScript files
 ```
 
@@ -54,7 +55,7 @@ Releases are built by GitHub Actions (`.github/workflows/release.yml`):
 
 Every push to `main` also refreshes the **Unreleased** pre-release: the same zips built from the latest commit, named `messenger-extension-unreleased-<browser>.zip` so their download links stay the same.
 
-The zips are also what the Chrome Web Store, Microsoft Edge Add-ons and addons.mozilla.org take. Firefox needs the sources zip next to the Firefox one. To build them locally: `pnpm test && pnpm check && pnpm zip:all`.
+The zips are also what the Chrome Web Store, Microsoft Edge Add-ons and addons.mozilla.org take. Firefox needs the sources zip next to the Firefox one. To build them locally: `pnpm test:coverage && pnpm check && pnpm zip:all`.
 
 ## Conventions
 

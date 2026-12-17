@@ -1,5 +1,6 @@
 import { storage } from '#imports';
-import type { Folder } from './folders';
+import { sanitizeThreadNames, type Folder } from './folders';
+import { HEX_COLOR } from './text';
 
 /**
  * How privacy mode draws initials in place of chat photos:
@@ -69,28 +70,85 @@ export const threadNamesItem = storage.defineItem<Record<string, string>>('local
 
 const INITIALS_STYLES: readonly InitialsStyle[] = ['glass', 'neutral', 'accent', 'custom'];
 
+function bool(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
 /** Fill in missing keys and pull stored values back into range (older versions stored other ranges). */
 export function normalizeSettings(stored: Partial<Settings> | null | undefined): Settings {
-  const s = { ...DEFAULT_SETTINGS, ...stored };
-  const width = Number(s.dockWidth);
-  s.dockWidth = Number.isFinite(width) ? Math.min(DOCK_WIDTH_MAX, Math.max(DOCK_WIDTH_MIN, width)) : DEFAULT_SETTINGS.dockWidth;
-  if (!INITIALS_STYLES.includes(s.initialsStyle)) s.initialsStyle = DEFAULT_SETTINGS.initialsStyle;
-  if (!/^#[0-9a-f]{6}$/i.test(s.initialsColor)) s.initialsColor = DEFAULT_SETTINGS.initialsColor;
-  return s;
+  const raw = stored && typeof stored === 'object' ? stored : {};
+  const width = typeof raw.dockWidth === 'number' && Number.isFinite(raw.dockWidth)
+    ? Math.min(DOCK_WIDTH_MAX, Math.max(DOCK_WIDTH_MIN, Math.round(raw.dockWidth)))
+    : DEFAULT_SETTINGS.dockWidth;
+  const initialsStyle = typeof raw.initialsStyle === 'string' && INITIALS_STYLES.includes(raw.initialsStyle as InitialsStyle)
+    ? (raw.initialsStyle as InitialsStyle)
+    : DEFAULT_SETTINGS.initialsStyle;
+  const initialsColor = typeof raw.initialsColor === 'string' && HEX_COLOR.test(raw.initialsColor)
+    ? raw.initialsColor
+    : DEFAULT_SETTINGS.initialsColor;
+  return {
+    collapsed: bool(raw.collapsed, DEFAULT_SETTINGS.collapsed),
+    privacy: bool(raw.privacy, DEFAULT_SETTINGS.privacy),
+    initialsStyle,
+    initialsColor,
+    blurNames: bool(raw.blurNames, DEFAULT_SETTINGS.blurNames),
+    blurPreviews: bool(raw.blurPreviews, DEFAULT_SETTINGS.blurPreviews),
+    showFolders: bool(raw.showFolders, DEFAULT_SETTINGS.showFolders),
+    hoverPreview: bool(raw.hoverPreview, DEFAULT_SETTINGS.hoverPreview),
+    dockWidth: width,
+  };
+}
+
+let settingsQueue: Promise<unknown> = Promise.resolve();
+let foldersQueue: Promise<unknown> = Promise.resolve();
+let threadNamesQueue: Promise<unknown> = Promise.resolve();
+
+function serialize<T>(which: 'settings' | 'folders' | 'threadNames', task: () => Promise<T>): Promise<T> {
+  const prev = which === 'settings' ? settingsQueue : which === 'folders' ? foldersQueue : threadNamesQueue;
+  const run = prev.catch(() => {}).then(task);
+  if (which === 'settings') settingsQueue = run;
+  else if (which === 'folders') foldersQueue = run;
+  else threadNamesQueue = run;
+  return run;
 }
 
 export async function getSettings(): Promise<Settings> {
   return normalizeSettings(await settingsItem.getValue());
 }
 
-export async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
-  const next = { ...(await getSettings()), ...patch };
-  await settingsItem.setValue(next);
-  return next;
+export function updateSettings(
+  patch: Partial<Settings> | ((current: Settings) => Partial<Settings>),
+): Promise<Settings> {
+  return serialize('settings', async () => {
+    const current = await getSettings();
+    const partial = typeof patch === 'function' ? patch(current) : patch;
+    const next = normalizeSettings({ ...current, ...partial });
+    await settingsItem.setValue(next);
+    return next;
+  });
 }
 
-export async function updateFolders(change: (folders: Folder[]) => Folder[]): Promise<Folder[]> {
-  const next = change(await foldersItem.getValue());
-  await foldersItem.setValue(next);
-  return next;
+export function updateFolders(change: (folders: Folder[]) => Folder[]): Promise<Folder[]> {
+  return serialize('folders', async () => {
+    const next = change(await foldersItem.getValue());
+    await foldersItem.setValue(next);
+    return next;
+  });
+}
+
+export function updateThreadNames(
+  change: (current: Record<string, string>) => Record<string, string>,
+): Promise<Record<string, string>> {
+  return serialize('threadNames', async () => {
+    const current = sanitizeThreadNames(await threadNamesItem.getValue());
+    const next = change(current);
+    await threadNamesItem.setValue(next);
+    return next;
+  });
+}
+
+/** Drop cached thread names for chats that are no longer in any folder. */
+export function pruneThreadNames(folders: readonly Folder[]): Promise<Record<string, string>> {
+  const keep = new Set(folders.flatMap((f) => f.threadIds));
+  return updateThreadNames((current) => sanitizeThreadNames(current, keep));
 }

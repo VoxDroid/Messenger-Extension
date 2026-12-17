@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability (private report)
+    url: https://github.com/VoxDroid/Messenger-Extension/security/advisories/new
+    about: Report a security or privacy vulnerability privately.
+  - name: Privacy policy
+    url: https://github.com/VoxDroid/Messenger-Extension/blob/main/docs/PRIVACY.md
+    about: Read what Messenger Extension reads, stores, and never sends.

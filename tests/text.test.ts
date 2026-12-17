@@ -1,5 +1,14 @@
-import { describe, expect, it } from 'vitest';
-import { initials, textOn, threadIdFromHref } from '../src/lib/text';
+import { describe, expect, it, vi } from 'vitest';
+import { initials, isSafeKey, textOn, threadIdFromHref } from '../src/lib/text';
+
+describe('isSafeKey', () => {
+  it('blocks prototype pollution keys and allows normal keys', () => {
+    expect(isSafeKey('__proto__')).toBe(false);
+    expect(isSafeKey('constructor')).toBe(false);
+    expect(isSafeKey('prototype')).toBe(false);
+    expect(isSafeKey('123456')).toBe(true);
+  });
+});
 
 describe('threadIdFromHref', () => {
   it('reads normal and end-to-end encrypted chat links', () => {
@@ -8,9 +17,15 @@ describe('threadIdFromHref', () => {
     expect(threadIdFromHref('/t/abc?x=1')).toBe('abc');
   });
 
-  it('returns null for other links', () => {
+  it('returns null for other, malformed, cross-origin, or unsafe links', () => {
     expect(threadIdFromHref('https://www.messenger.com/t/')).toBeNull();
     expect(threadIdFromHref('https://www.facebook.com/')).toBeNull();
+    expect(threadIdFromHref('https://evil.example/t/12345/')).toBeNull();
+    expect(threadIdFromHref('//evil.example/t/12345/')).toBeNull();
+    expect(threadIdFromHref('javascript:alert(1)')).toBeNull();
+    expect(threadIdFromHref('http://[invalid/t/123/')).toBeNull();
+    expect(threadIdFromHref('/t/__proto__/')).toBeNull();
+    expect(threadIdFromHref('   ')).toBeNull();
     expect(threadIdFromHref(null)).toBeNull();
   });
 });
@@ -29,14 +44,26 @@ describe('initials', () => {
     expect(initials('#1 fan')).toBe('1F');
   });
 
-  it('handles non-latin letters and emoji-only names', () => {
+  it('handles non-latin letters, grapheme-cluster emoji, and fallback without Intl.Segmenter', () => {
     expect(initials('ñandú éclair')).toBe('ÑÉ');
     expect(initials('🐣🐣')).toBe('🐣');
+    expect(initials('👨‍👩‍👧‍👦')).toBe('👨‍👩‍👧‍👦');
     expect(initials('   ')).toBe('?');
+
+    const origSegmenter = Intl.Segmenter;
+    Object.defineProperty(Intl, 'Segmenter', { value: undefined, configurable: true });
+    try {
+      expect(initials('🐣🐣')).toBe('🐣');
+    } finally {
+      Object.defineProperty(Intl, 'Segmenter', { value: origSegmenter, configurable: true });
+    }
   });
 
-  it('respects the max', () => {
+  it('respects max and guards non-positive or NaN limits', () => {
     expect(initials('a b c', 1)).toBe('A');
+    expect(initials('Alice', 0)).toBe('');
+    expect(initials('Alice', -2)).toBe('');
+    expect(initials('Alice', Number.NaN)).toBe('');
   });
 });
 

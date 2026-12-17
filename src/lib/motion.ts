@@ -11,7 +11,7 @@ function springCurve(zeta: number, omega: number): (t: number) => number {
   // Time until the curve stays within 0.1% of the end.
   let settle = 0;
   for (let t = 0; t < 5; t += 0.002) if (Math.abs(1 - raw(t)) > 0.001) settle = t;
-  return (p: number) => (p >= 1 ? 1 : p <= 0 ? 0 : raw(p * settle));
+  return (p: number) => (!Number.isFinite(p) || p <= 0 ? 0 : p >= 1 ? 1 : raw(p * settle));
 }
 
 /** Layout moves: a quick start and a soft landing with a 0.5% settle. */
@@ -26,5 +26,6 @@ export function reducedMotion(): boolean {
 
 /** A duration that drops to zero when the user asks for reduced motion. */
 export function ms(duration: number): number {
-  return reducedMotion() ? 0 : duration;
+  if (reducedMotion() || !Number.isFinite(duration) || duration <= 0) return 0;
+  return duration;
 }

@@ -1,5 +1,5 @@
 import { flushSync, mount, unmount } from 'svelte';
-import { foldersOf } from '@/lib/folders';
+import { foldersOf, sanitizeThreadNames } from '@/lib/folders';
 import {
   activeFolderItem,
   foldersItem,
@@ -8,10 +8,12 @@ import {
   settingsItem,
   threadNamesItem,
   updateSettings,
+  updateThreadNames,
 } from '@/lib/storage';
 import { reducedMotion } from '@/lib/motion';
 import { mergeOrder } from '@/lib/order';
 import { textOn, threadIdFromHref } from '@/lib/text';
+import { cancelPendingNav } from './actions';
 import {
   A,
   cloneHeaderButton,
@@ -43,24 +45,35 @@ const MENU_OPEN = 'data-mce-menu-open';
 const FOLDER_VIEW = 'data-mce-folder-view';
 const VIEW_TRANSITION = 'data-mce-vt';
 
+function supportsViewTransition(): boolean {
+  if (typeof document.startViewTransition !== 'function') return false;
+  if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function') {
+    return CSS.supports('view-transition-class', 'mce-btn');
+  }
+  return true;
+}
+
 export default defineContentScript({
   matches: ['https://www.messenger.com/*'],
   runAt: 'document_idle',
   cssInjectionMode: 'ui',
 
   async main(ctx) {
-    const style = document.createElement('style');
-    style.id = 'messenger-extension-page-style';
-    style.textContent = pageCss;
-    (document.head ?? document.documentElement).append(style);
-
-    [ui.settings, ui.folders, ui.activeFolder, ui.threadNames] = await Promise.all([
+    const [initialSettings, initialFolders, initialActiveFolder, initialThreadNames] = await Promise.all([
       getSettings(),
       foldersItem.getValue(),
       activeFolderItem.getValue(),
       threadNamesItem.getValue(),
     ]);
+    if (ctx.isInvalid) return;
 
+    ui.settings = initialSettings;
+    ui.folders = initialFolders ?? [];
+    ui.activeFolder = initialActiveFolder;
+    ui.threadNames = sanitizeThreadNames(initialThreadNames);
+
+    let latestSettings = ui.settings;
+    let latestActiveFolder = ui.activeFolder;
     let last: ScanResult | null = null;
     let rowsKey = '';
 
@@ -77,6 +90,16 @@ export default defineContentScript({
         if (app) unmount(app);
       },
     });
+    if (ctx.isInvalid) {
+      bar.remove();
+      return;
+    }
+
+    const style = document.createElement('style');
+    style.id = 'messenger-extension-page-style';
+    style.textContent = pageCss;
+    (document.head ?? document.documentElement).append(style);
+
     bar.shadowHost.setAttribute(A.own, '');
     let barMounted = false;
 
@@ -93,10 +116,10 @@ export default defineContentScript({
       if (!header) return;
       if (!privacyButton || !collapseButton) {
         privacyButton = cloneHeaderButton(header.template, 'Hide chat photos', ICON_EYE_OFF, () =>
-          updateSettings({ privacy: !ui.settings.privacy }),
+          updateSettings((s) => ({ privacy: !s.privacy })),
         );
         collapseButton = cloneHeaderButton(header.template, 'Collapse chat list', ICON_COLLAPSE, () =>
-          updateSettings({ collapsed: !ui.settings.collapsed }),
+          updateSettings((s) => ({ collapsed: !s.collapsed })),
         );
         buttons.append(privacyButton, collapseButton);
       }
@@ -104,9 +127,11 @@ export default defineContentScript({
 
       // One icon in both states; when photos are hidden the button lights up, like a selected tab.
       setButtonLabel(privacyButton, privacy ? 'Show chat photos (Alt+Shift+P)' : 'Hide chat photos (Alt+Shift+P)');
-      const privacyInner = privacyButton.firstElementChild as HTMLElement;
-      privacyInner.toggleAttribute('data-mce-on', privacy);
-      privacyInner.setAttribute('aria-pressed', String(privacy));
+      const privacyInner = privacyButton.firstElementChild as HTMLElement | null;
+      if (privacyInner) {
+        privacyInner.toggleAttribute('data-mce-on', privacy);
+        privacyInner.setAttribute('aria-pressed', String(privacy));
+      }
 
       setButtonLabel(collapseButton, collapsed ? 'Expand chat list (Alt+Shift+C)' : 'Collapse chat list (Alt+Shift+C)');
       setButtonIcon(collapseButton, collapsed ? 'expand' : 'collapse', collapsed ? ICON_EXPAND : ICON_COLLAPSE);
@@ -238,7 +263,10 @@ export default defineContentScript({
       const center = (r: DOMRect) => [r.left + r.width / 2, r.top + r.height / 2] as const;
       const before = { anchor: anchor?.getBoundingClientRect(), folding: folding.map((el) => el.getBoundingClientRect()) };
       let fold: { x: number; y: number }[] = [];
+      let ran = false;
       const run = () => {
+        ran = true;
+        if (ctx.isInvalid) return;
         update();
         flushSync();
         const after = anchor?.getBoundingClientRect();
@@ -250,7 +278,7 @@ export default defineContentScript({
           return { x: Math.round(ax - bx), y: Math.round(ay - by) };
         });
       };
-      if (!document.startViewTransition || reducedMotion() || document.visibilityState !== 'visible' || root.hasAttribute(VIEW_TRANSITION)) {
+      if (!supportsViewTransition() || reducedMotion() || document.visibilityState !== 'visible' || root.hasAttribute(VIEW_TRANSITION)) {
         run();
         return;
       }
@@ -290,7 +318,7 @@ export default defineContentScript({
         void vt.ready.then(() => animateFold(fold, kind)).catch(() => {});
         await vt.finished;
       } catch {
-        // A skipped transition still applied the update.
+        if (!ran) run();
       } finally {
         for (const el of named) {
           el.style.removeProperty('view-transition-name');
@@ -322,6 +350,7 @@ export default defineContentScript({
 
     /** Fold Messenger's header buttons into the collapse button, or unfold them out of it. */
     function animateFold(fold: { x: number; y: number }[], kind: 'collapse' | 'expand' | 'swap') {
+      if (ctx.isInvalid) return;
       const style = getComputedStyle(document.documentElement);
       const spring = style.getPropertyValue('--mce-spring').trim() || 'ease';
       const smooth = style.getPropertyValue('--mce-smooth').trim() || 'ease';
@@ -359,11 +388,14 @@ export default defineContentScript({
     function rememberNames(rows: RowInfo[]) {
       const changed: Record<string, string> = {};
       for (const row of rows) {
-        if (row.name && ui.threadNames[row.threadId] !== row.name && foldersOf(ui.folders, row.threadId).length) {
+        const existing = Object.hasOwn(ui.threadNames, row.threadId) ? ui.threadNames[row.threadId] : undefined;
+        if (row.name && existing !== row.name && foldersOf(ui.folders, row.threadId).length) {
           changed[row.threadId] = row.name;
         }
       }
-      if (Object.keys(changed).length) void threadNamesItem.setValue({ ...ui.threadNames, ...changed });
+      if (Object.keys(changed).length) {
+        void updateThreadNames((current) => ({ ...current, ...changed }));
+      }
     }
 
     function setRootProperty(name: string, value: string) {
@@ -372,6 +404,7 @@ export default defineContentScript({
     }
 
     function apply() {
+      if (ctx.isInvalid) return;
       const root = document.documentElement;
       const s = ui.settings;
       for (const [key, attr] of Object.entries(ROOT_FLAGS)) {
@@ -432,31 +465,34 @@ export default defineContentScript({
       }
     }
 
-    let queued = false;
+    let rafId = 0;
     function schedule() {
-      if (queued) return;
-      queued = true;
-      requestAnimationFrame(() => {
-        queued = false;
+      if (rafId || ctx.isInvalid) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
         apply();
       });
     }
 
+    const syncLatest = () => {
+      ui.settings = latestSettings;
+      ui.activeFolder = latestActiveFolder;
+      apply();
+    };
+
     const unwatch = [
       settingsItem.watch((v) => {
         const next = normalizeSettings(v);
-        const layout = next.collapsed !== ui.settings.collapsed;
+        const layout = next.collapsed !== latestSettings.collapsed;
+        latestSettings = next;
         hoverLeave();
-        const update = () => {
-          ui.settings = next;
-          apply();
-        };
-        if (layout) void transition(update, next.collapsed ? 'collapse' : 'expand');
-        else update();
+        if (layout) void transition(syncLatest, next.collapsed ? 'collapse' : 'expand');
+        else syncLatest();
       }),
       foldersItem.watch((v) => {
         ui.folders = v ?? [];
         if (ui.activeFolder && !ui.folders.some((f) => f.id === ui.activeFolder)) {
+          latestActiveFolder = null;
           void activeFolderItem.setValue(null);
         }
         rowsKey = '';
@@ -465,15 +501,12 @@ export default defineContentScript({
       activeFolderItem.watch((v) => {
         // Between "All" and a folder the lists swap, so the page crossfades; between folders the rows move themselves.
         const swaps = folderViewFor(v, last?.nav ?? null) !== ui.folderView;
-        const update = () => {
-          ui.activeFolder = v;
-          apply();
-        };
-        if (swaps) void transition(update, 'swap');
-        else update();
+        latestActiveFolder = v;
+        if (swaps) void transition(syncLatest, 'swap');
+        else syncLatest();
       }),
       threadNamesItem.watch((v) => {
-        ui.threadNames = v ?? {};
+        ui.threadNames = sanitizeThreadNames(v);
       }),
     ];
 
@@ -515,19 +548,29 @@ export default defineContentScript({
     for (const type of KEY_EVENTS) window.addEventListener(type, guardKeys, true);
 
     const observer = new MutationObserver(schedule);
-    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    observer.observe(document.body ?? document.documentElement, { childList: true, subtree: true, characterData: true });
     apply();
 
     ctx.onInvalidated(() => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      cancelPendingNav();
       observer.disconnect();
       for (const type of KEY_EVENTS) window.removeEventListener(type, guardKeys, true);
       unwatch.forEach((stop) => stop());
       listen(null);
       hoverLeave();
-      document.documentElement.removeAttribute(FOLDER_VIEW);
+      markMenuItem(null);
+      ui.picker = null;
+      ui.panel = null;
+      barMounted = false;
+      const root = document.documentElement;
+      root.removeAttribute(FOLDER_VIEW);
+      root.removeAttribute(VIEW_TRANSITION);
       bar.remove();
       style.remove();
-      const root = document.documentElement;
       for (const attr of [...Object.values(ROOT_FLAGS), 'data-mce-initials-style']) root.removeAttribute(attr);
       for (const prop of ['--mce-dock-width', '--mce-initials-bg', '--mce-initials-fg']) root.style.removeProperty(prop);
       document.querySelectorAll(`[${MENU_OPEN}]`).forEach((el) => el.removeAttribute(MENU_OPEN));

@@ -1,4 +1,4 @@
-import { PALETTE } from './text';
+import { FOLDER_ID, HEX_COLOR, PALETTE, THREAD_ID, isSafeKey } from './text';
 
 /** A user-made group of chats. Chats are referenced by their Messenger thread id. */
 export interface Folder {
@@ -15,17 +15,19 @@ export function newFolderId(): string {
 }
 
 export function cleanName(name: string): string {
-  return name.replace(/\s+/g, ' ').trim().slice(0, MAX_FOLDER_NAME);
+  const normalized = name.replace(/\s+/g, ' ').trim();
+  return [...normalized].slice(0, MAX_FOLDER_NAME).join('').trim();
 }
 
 /** All operations return a new array and never mutate their input. */
 export function createFolder(folders: Folder[], name: string, color?: string): Folder[] {
   const clean = cleanName(name);
   if (!clean) return folders;
+  const safeColor = color && HEX_COLOR.test(color) ? color : PALETTE[folders.length % PALETTE.length]!;
   const folder: Folder = {
     id: newFolderId(),
     name: clean,
-    color: color ?? PALETTE[folders.length % PALETTE.length]!,
+    color: safeColor,
     threadIds: [],
   };
   return [...folders, folder];
@@ -38,6 +40,7 @@ export function renameFolder(folders: Folder[], id: string, name: string): Folde
 }
 
 export function recolorFolder(folders: Folder[], id: string, color: string): Folder[] {
+  if (!HEX_COLOR.test(color)) return folders;
   return folders.map((f) => (f.id === id ? { ...f, color } : f));
 }
 
@@ -84,19 +87,42 @@ export function foldersOf(folders: Folder[], threadId: string): Folder[] {
 /** Validate data from an imported backup file. Throws with a readable message. */
 export function parseFolders(value: unknown): Folder[] {
   if (!Array.isArray(value)) throw new Error('Expected a list of folders.');
+  const usedIds = new Set<string>();
   return value.map((raw, i) => {
-    if (!raw || typeof raw !== 'object') throw new Error(`Folder ${i + 1} is not an object.`);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new Error(`Folder ${i + 1} is not an object.`);
+    }
     const f = raw as Record<string, unknown>;
     const name = typeof f.name === 'string' ? cleanName(f.name) : '';
     if (!name) throw new Error(`Folder ${i + 1} has no name.`);
     const threadIds = Array.isArray(f.threadIds)
-      ? [...new Set(f.threadIds.filter((t): t is string => typeof t === 'string' && /^[\w-]+$/.test(t)))]
+      ? [...new Set(f.threadIds.filter((t): t is string => typeof t === 'string' && THREAD_ID.test(t) && isSafeKey(t)))]
       : [];
+    let id = typeof f.id === 'string' && FOLDER_ID.test(f.id) && isSafeKey(f.id) ? f.id : newFolderId();
+    while (usedIds.has(id)) id = newFolderId();
+    usedIds.add(id);
     return {
-      id: typeof f.id === 'string' && f.id ? f.id : newFolderId(),
+      id,
       name,
-      color: typeof f.color === 'string' && /^#[0-9a-f]{6}$/i.test(f.color) ? f.color : PALETTE[i % PALETTE.length]!,
+      color: typeof f.color === 'string' && HEX_COLOR.test(f.color) ? f.color : PALETTE[i % PALETTE.length]!,
       threadIds,
     };
   });
+}
+
+/** Filter a thread-name record to safe, valid keys (and optionally to threads still in a folder). */
+export function sanitizeThreadNames(
+  value: unknown,
+  allowedIds?: ReadonlySet<string>,
+): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const clean: Record<string, string> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (!THREAD_ID.test(k) || !isSafeKey(k)) continue;
+    if (allowedIds && !allowedIds.has(k)) continue;
+    if (typeof v !== 'string') continue;
+    const trimmed = v.trim();
+    if (trimmed) clean[k] = trimmed;
+  }
+  return clean;
 }

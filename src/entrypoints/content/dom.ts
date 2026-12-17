@@ -37,7 +37,13 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 export function parseSvg(markup: string): SVGSVGElement {
   const withNs = markup.includes('xmlns=') ? markup : markup.replace('<svg', `<svg xmlns="${SVG_NS}"`);
   const doc = new DOMParser().parseFromString(withNs, 'image/svg+xml');
-  return document.importNode(doc.documentElement, true) as unknown as SVGSVGElement;
+  const root = doc.documentElement;
+  if (!root || root.tagName.toLowerCase() !== 'svg' || doc.querySelector('parsererror')) {
+    const fallback = document.createElementNS(SVG_NS, 'svg');
+    fallback.setAttribute('viewBox', '0 0 20 20');
+    return fallback;
+  }
+  return document.importNode(root, true) as unknown as SVGSVGElement;
 }
 
 export interface ChatRow {
@@ -120,13 +126,15 @@ function childOn(ancestor: Element, el: Element): HTMLElement | null {
 function commonAncestor(a: Element, b: Element): Element | null {
   const seen = new Set<Element>();
   for (let n: Element | null = a; n; n = n.parentElement) seen.add(n);
-  for (let n: Element | null = b; n; n = n.parentElement) if (seen.has(n)) return n;
-  return null;
+  let n: Element | null = b;
+  while (n && !seen.has(n)) n = n.parentElement;
+  return n;
 }
 
 const HEADER_PARTS = 'h1, h2, [role="heading"], input, [role="combobox"], [role="search"]';
 
 function findListHost(nav: HTMLElement, grid: Element): HTMLElement {
+  if (!nav.contains(grid)) return nav;
   let node = grid as HTMLElement;
   while (node.parentElement && node.parentElement !== nav) {
     const parent = node.parentElement;
@@ -137,6 +145,23 @@ function findListHost(nav: HTMLElement, grid: Element): HTMLElement {
     node = parent;
   }
   return node;
+}
+
+export function safeThreadPath(href: string | null, threadId: string): string {
+  if (href) {
+    const trimmed = href.trim();
+    if (trimmed && !trimmed.startsWith('//')) {
+      try {
+        const parsed = new URL(trimmed, 'https://www.messenger.com');
+        if (parsed.pathname.startsWith('/') && !parsed.pathname.startsWith('//')) {
+          return parsed.pathname;
+        }
+      } catch {
+        // Fall through to canonical thread path.
+      }
+    }
+  }
+  return `/t/${threadId}/`;
 }
 
 /** Tag the avatar, text and side columns of one row. Returns whether the row is unread. */
@@ -212,7 +237,8 @@ export function scan(doc: Document = document, options: ScanOptions = {}): ScanR
 
   // The list host is the outermost wrapper of the grid that holds no header parts (title, search).
   // Its siblings are the header chrome that the collapsed dock hides.
-  const grid = links[0]?.closest('[role="grid"]') ?? container;
+  const rawGrid = links[0]?.closest('[role="grid"]');
+  const grid = (rawGrid && nav.contains(rawGrid) ? rawGrid : null) ?? container;
   const listHost = grid ? findListHost(nav, grid) : null;
   if (listHost?.parentElement) {
     for (const child of Array.from(listHost.parentElement.children)) {
@@ -228,6 +254,13 @@ export function scan(doc: Document = document, options: ScanOptions = {}): ScanR
     const rowEl = rowEls[i]!;
     const item = (container && container !== rowEl && childOn(container, rowEl)) || rowEl;
     if (!threadId) return;
+
+    // If a wrapper became the item after a second row appeared, clear stale attributes on the inner rowEl.
+    if (item !== rowEl) {
+      setAttr(rowEl, A.item, null);
+      setAttr(rowEl, A.thread, null);
+      setAttr(rowEl, A.unread, null);
+    }
 
     const name = chatName(link);
     setAttr(item, A.item, '');
@@ -252,7 +285,7 @@ export function scan(doc: Document = document, options: ScanOptions = {}): ScanR
     const unread = tagColumns(link, name);
     setAttr(item, A.unread, unread ? '' : null);
     const { text, time, ago } = lastMessage(item);
-    const path = new URL(link.getAttribute('href') ?? '', 'https://www.messenger.com').pathname;
+    const path = safeThreadPath(link.getAttribute('href'), threadId);
     rows.push({ threadId, name, unread, text, time, ago, path, photos: photosOf(link), item, link });
   });
 
@@ -286,7 +319,8 @@ export function findHeaderButtons(nav: HTMLElement): { group: HTMLElement; templ
 export function cloneHeaderButton(template: HTMLElement, label: string, iconSvg: string, onClick: (el: HTMLElement) => void) {
   const wrapper = template.cloneNode(true) as HTMLElement;
   wrapper.setAttribute(A.own, '');
-  const button = wrapper.firstElementChild as HTMLElement;
+  const button = wrapper.firstElementChild as HTMLElement | null;
+  if (!button) return wrapper;
   for (const attr of ['aria-label', 'aria-current', 'href', 'aria-describedby', 'aria-expanded', 'aria-pressed', 'id']) {
     button.removeAttribute(attr);
   }
@@ -330,7 +364,8 @@ export function cloneHeaderButton(template: HTMLElement, label: string, iconSvg:
 }
 
 export function setButtonLabel(wrapper: HTMLElement, label: string) {
-  const button = wrapper.firstElementChild as HTMLElement;
+  const button = wrapper.firstElementChild as HTMLElement | null;
+  if (!button) return;
   if (button.getAttribute('aria-label') !== label) {
     button.setAttribute('aria-label', label);
     button.title = label;

@@ -47,7 +47,7 @@ Messenger's markup uses generated atomic class names (`x9f619 x1n2onr6 …`) tha
 
 None of this depends on the page language.
 
-Everything found is tagged with a `data-mce-*` attribute (`data-mce-item`, `data-mce-avatar`, `data-mce-preview`, …). `page.css` targets only those attributes plus switches on `<html>` (`data-mce-collapsed`, `data-mce-privacy`, `data-mce-initials-style`, `data-mce-blur-names`, `data-mce-blur-previews`, `data-mce-folders`) and the custom properties `--mce-dock-width`, `--mce-initials-bg` and `--mce-initials-fg`. Turning a feature off is removing one attribute.
+Everything found is tagged with a `data-mce-*` attribute (`data-mce-item`, `data-mce-avatar`, `data-mce-preview`, …). `page.css` targets only those attributes plus switches on `<html>` (`data-mce-collapsed`, `data-mce-privacy`, `data-mce-initials-style`, `data-mce-blur-names`, `data-mce-blur-previews`, `data-mce-folders`, `data-mce-folder-view`, `data-mce-vt`) and the custom properties `--mce-dock-width`, `--mce-initials-bg` and `--mce-initials-fg`. Turning a feature off is removing one attribute.
 
 Messenger's atomic classes use doubled selectors (`.x1abc.x1abc`) for some properties, so rules in `page.css` that override Messenger's own elements use `!important`.
 
@@ -120,4 +120,4 @@ Menus use the [Popover API](https://developer.mozilla.org/docs/Web/API/Popover_A
 
 ## Browsers
 
-WXT builds Manifest V3 for Chrome and Edge and Manifest V2 for Firefox from the same source. The background script uses `browser.action ?? browser.browserAction` for the toolbar icon, which calls `runtime.openOptionsPage()`. The settings page is not on messenger.com, so `app.css` defines Messenger's light and dark theme colors itself under the same variable names. Firefox needs version 125 or newer for the Popover API.
+WXT builds Manifest V3 for Chrome and Edge and Manifest V2 for Firefox from the same source. The background script uses `browser.action ?? browser.browserAction` for the toolbar icon, which calls `runtime.openOptionsPage()`. The settings page is not on messenger.com, so `app.css` defines Messenger's light and dark theme colors itself under the same variable names. Firefox needs version 129 or newer for the Popover API and `@starting-style`.

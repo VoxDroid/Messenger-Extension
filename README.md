@@ -66,7 +66,7 @@ Use the folder steps below with an unzipped download instead of `.output/…`; F
 2. Open `chrome://extensions` (Edge: `edge://extensions`) and turn on **Developer mode**.
 3. Click **Load unpacked** and pick `.output/chrome-mv3` (Edge: `.output/edge-mv3`).
 
-### Firefox (125 or newer)
+### Firefox (129 or newer)
 
 1. `pnpm install && pnpm build:firefox`.
 2. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…** and pick `.output/firefox-mv2/manifest.json`.
@@ -77,7 +77,7 @@ Then open or reload messenger.com.
 
 ## Privacy
 
-Messenger Extension runs only on `https://www.messenger.com/*` and asks for one permission, `storage`. Settings and folders live in the browser's local extension storage. To list folder members and link chats that Messenger has not loaded yet, it stores the name and id of each chat you put in a folder, on this device only. What the folder list shows from other chats (last message, photo address) is kept in memory for the open tab and never stored. It makes no network requests, has no analytics, and reads no messages. See [docs/PRIVACY.md](docs/PRIVACY.md).
+Messenger Extension runs only on `https://www.messenger.com/*` and asks for one permission, `storage`. Settings and folders live in the browser's local extension storage. To list folder members and link chats that Messenger has not loaded yet, it stores the name and id of each chat you put in a folder, on this device only. What the folder list shows from other chats (last message, photo address) is kept in memory for the open tab and never stored. It makes no network requests, has no analytics, and reads no message history (only the visible chat list previews already rendered on the page). See [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Development
 
@@ -87,6 +87,7 @@ Needs [Node.js](https://nodejs.org) 20+ and [pnpm](https://pnpm.io) 10+.
 pnpm install        # also generates WXT types
 pnpm dev            # Chrome with hot reload (pnpm dev:firefox, pnpm dev:edge)
 pnpm test           # unit and DOM tests (Vitest + happy-dom)
+pnpm test:coverage  # run tests with V8 coverage thresholds
 pnpm check          # type-check Svelte and TypeScript
 pnpm build:all      # Chrome, Firefox and Edge builds in .output/
 pnpm zip:all        # store-ready zips in .output/

@@ -4,6 +4,9 @@ import { defineConfig } from 'wxt';
 export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-svelte'],
+  zip: {
+    excludeSources: ['coverage/**'],
+  },
   manifest: ({ browser }) => ({
     name: 'Messenger Extension',
     short_name: 'Messenger Ext',
@@ -27,12 +30,15 @@ export default defineConfig({
           browser_specific_settings: {
             gecko: {
               id: 'messenger-extension@voxdroid',
-              // 125: first version with the Popover API used by the in-page menus.
-              strict_min_version: '125.0',
+              // 129: first version with @starting-style, transition-behavior: allow-discrete, and data_collection_permissions.
+              strict_min_version: '129.0',
               data_collection_permissions: { required: ['none'] },
             },
           },
         }
-      : {}),
+      : {
+          // 125: first Chromium version with CSS view-transition-class and full Popover API support.
+          minimum_chrome_version: '125',
+        }),
   }),
 });

@@ -16,16 +16,19 @@
     recolorFolder,
     removeThread,
     renameFolder,
+    sanitizeThreadNames,
     MAX_FOLDER_NAME,
     type Folder,
   } from '@/lib/folders';
   import {
+    activeFolderItem,
     DEFAULT_SETTINGS,
     normalizeSettings,
     DOCK_WIDTH_MAX,
     DOCK_WIDTH_MIN,
     foldersItem,
     getSettings,
+    pruneThreadNames,
     settingsItem,
     threadNamesItem,
     updateFolders,
@@ -34,6 +37,8 @@
     type Settings,
   } from '@/lib/storage';
   import { initials, PALETTE, textOn } from '@/lib/text';
+
+  const MAX_BACKUP_BYTES = 1_000_000;
 
   let settings = $state<Settings>({ ...DEFAULT_SETTINGS });
   let folders = $state<Folder[]>([]);
@@ -44,23 +49,59 @@
   let editing = $state<string | null>(null);
   let editDraft = $state('');
   let newName = $state('');
+  let addingFolder = $state(false);
   let notice = $state('');
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   let fileInput = $state<HTMLInputElement>();
 
   $effect(() => {
-    void (async () => {
-      [settings, folders, threadNames] = await Promise.all([getSettings(), foldersItem.getValue(), threadNamesItem.getValue()]);
-      const commands = await browser.commands.getAll();
-      shortcuts = commands
-        .filter((c) => c.description)
-        .map((c) => ({ description: c.description!, shortcut: c.shortcut || 'Not set' }));
-    })();
+    let active = true;
+    let settingsWatched = false;
+    let foldersWatched = false;
+    let namesWatched = false;
+
     const unwatch = [
-      settingsItem.watch((v) => (settings = normalizeSettings(v))),
-      foldersItem.watch((v) => (folders = v ?? [])),
-      threadNamesItem.watch((v) => (threadNames = v ?? {})),
+      settingsItem.watch((v) => {
+        settingsWatched = true;
+        settings = normalizeSettings(v);
+      }),
+      foldersItem.watch((v) => {
+        foldersWatched = true;
+        folders = v ?? [];
+      }),
+      threadNamesItem.watch((v) => {
+        namesWatched = true;
+        threadNames = v ?? {};
+      }),
     ];
-    return () => unwatch.forEach((stop) => stop());
+
+    void (async () => {
+      const [initSettings, initFolders, initNames] = await Promise.all([
+        getSettings(),
+        foldersItem.getValue(),
+        threadNamesItem.getValue(),
+      ]);
+      if (!active) return;
+      if (!settingsWatched) settings = initSettings;
+      if (!foldersWatched) folders = initFolders;
+      if (!namesWatched) threadNames = initNames;
+
+      try {
+        const commands = await browser.commands.getAll();
+        if (!active) return;
+        shortcuts = commands
+          .filter((c) => c.description)
+          .map((c) => ({ description: c.description!, shortcut: c.shortcut || 'Not set' }));
+      } catch {
+        // Commands API may be unavailable in restricted contexts; leave shortcuts empty.
+      }
+    })();
+
+    return () => {
+      active = false;
+      clearTimeout(noticeTimer);
+      unwatch.forEach((stop) => stop());
+    };
   });
 
   function set<K extends keyof Settings>(key: K, value: Settings[K]) {
@@ -74,29 +115,48 @@
     { id: 'custom', label: 'Custom' },
   ];
 
-  const nameOf = (threadId: string) => threadNames[threadId] || `Chat ${threadId.slice(-4)}`;
+  const nameOf = (threadId: string) => (Object.hasOwn(threadNames, threadId) && threadNames[threadId]) || `Chat ${threadId.slice(-4)}`;
 
   function flash(text: string) {
+    clearTimeout(noticeTimer);
     notice = text;
-    setTimeout(() => (notice = ''), 5000);
+    noticeTimer = setTimeout(() => {
+      notice = '';
+      noticeTimer = undefined;
+    }, 5000);
   }
 
   async function addFolder(e: SubmitEvent) {
     e.preventDefault();
-    if (!newName.trim()) return;
-    await updateFolders((f) => createFolder(f, newName));
+    if (addingFolder) return;
+    const name = newName.trim();
+    if (!name) return;
+    addingFolder = true;
     newName = '';
+    try {
+      await updateFolders((f) => createFolder(f, name));
+    } finally {
+      addingFolder = false;
+    }
   }
 
   async function saveRename(id: string) {
-    if (editing === id && editDraft.trim()) await updateFolders((f) => renameFolder(f, id, editDraft));
+    if (editing !== id) return;
+    const name = editDraft;
     editing = null;
+    if (name.trim()) await updateFolders((f) => renameFolder(f, id, name));
   }
 
   async function remove(folder: Folder) {
-    if (confirm(`Delete the folder “${folder.name}”? The chats stay in Messenger.`)) {
-      await updateFolders((f) => deleteFolder(f, folder.id));
-    }
+    if (!confirm(`Delete the folder “${folder.name}”? The chats stay in Messenger.`)) return;
+    const next = await updateFolders((f) => deleteFolder(f, folder.id));
+    if ((await activeFolderItem.getValue()) === folder.id) await activeFolderItem.setValue(null);
+    await pruneThreadNames(next);
+  }
+
+  async function removeChat(folderId: string, threadId: string) {
+    const next = await updateFolders((f) => removeThread(f, folderId, threadId));
+    await pruneThreadNames(next);
   }
 
   function exportBackup() {
@@ -121,19 +181,18 @@
     input.value = '';
     if (!file) return;
     try {
+      if (file.size > MAX_BACKUP_BYTES) throw new Error('File is too large (max 1 MB).');
       const data = JSON.parse(await file.text());
       const imported = parseFolders(Array.isArray(data) ? data : data?.folders);
       if (!confirm(`Replace your ${folders.length} folder(s) with the ${imported.length} in this file?`)) return;
-      await foldersItem.setValue(imported);
-      if (data && typeof data.threadNames === 'object' && data.threadNames) {
-        const clean = Object.fromEntries(
-          Object.entries(data.threadNames as Record<string, unknown>).filter(
-            ([k, v]) => /^[\w-]+$/.test(k) && typeof v === 'string',
-          ),
-        ) as Record<string, string>;
-        await threadNamesItem.setValue({ ...threadNames, ...clean });
-      }
-      flash(`Imported ${imported.length} folder${imported.length === 1 ? '' : 's'}.`);
+      const saved = await updateFolders(() => imported);
+      const keep = new Set(saved.flatMap((f) => f.threadIds));
+      const clean = sanitizeThreadNames(data?.threadNames, keep);
+      const merged = sanitizeThreadNames({ ...threadNames, ...clean }, keep);
+      await threadNamesItem.setValue(merged);
+      const activeId = await activeFolderItem.getValue();
+      if (activeId && !saved.some((f) => f.id === activeId)) await activeFolderItem.setValue(null);
+      flash(`Imported ${saved.length} folder${saved.length === 1 ? '' : 's'}.`);
     } catch (err) {
       flash(`Couldn't import that file. ${(err as Error).message}`);
     }
@@ -251,12 +310,13 @@
           <div class="custom-color" transition:slide={{ duration: ms(420), easing: spring }}>
             <div class="swatches" role="group" aria-label="Initials color">
               {#each PALETTE as color (color)}
+                {@const picked = settings.initialsColor.toLowerCase() === color.toLowerCase()}
                 <button
                   class="swatch"
-                  class:picked={settings.initialsColor.toLowerCase() === color.toLowerCase()}
-                  style:background={color}
+                  class:picked
+                  style:background-color={color}
                   aria-label={`Color ${color}`}
-                  aria-pressed={settings.initialsColor.toLowerCase() === color.toLowerCase()}
+                  aria-pressed={picked}
                   onclick={() => set('initialsColor', color)}
                 ></button>
               {/each}
@@ -293,7 +353,7 @@
           transition:slide={{ duration: ms(380), easing: spring }}
         >
           <button class="row" aria-expanded={openFolder === folder.id} onclick={() => (openFolder = openFolder === folder.id ? null : folder.id)}>
-            <span class="folder-avatar" style:background={folder.color} style:color={textOn(folder.color)} aria-hidden="true">
+            <span class="folder-avatar" style:background-color={folder.color} style:color={textOn(folder.color)} aria-hidden="true">
               {initials(folder.name, 1)}
             </span>
             <span class="text">
@@ -312,7 +372,8 @@
                   bind:value={editDraft}
                   use:focusOnMount
                   onkeydown={(e) => {
-                    if (e.key === 'Enter') saveRename(folder.id);
+                    if (e.isComposing) return;
+                    if (e.key === 'Enter') void saveRename(folder.id);
                     if (e.key === 'Escape') editing = null;
                   }}
                   onblur={() => saveRename(folder.id)}
@@ -321,12 +382,13 @@
               {/if}
               <div class="swatches" role="group" aria-label="Folder color">
                 {#each PALETTE as color (color)}
+                  {@const picked = folder.color.toLowerCase() === color.toLowerCase()}
                   <button
                     class="swatch"
-                    class:picked={folder.color === color}
-                    style:background={color}
+                    class:picked
+                    style:background-color={color}
                     aria-label={`Color ${color}`}
-                    aria-pressed={folder.color === color}
+                    aria-pressed={picked}
                     onclick={() => updateFolders((f) => recolorFolder(f, folder.id, color))}
                   ></button>
                 {/each}
@@ -352,7 +414,7 @@
                         class="remove"
                         title="Remove from folder"
                         aria-label={`Remove ${nameOf(threadId)} from ${folder.name}`}
-                        onclick={() => updateFolders((f) => removeThread(f, folder.id, threadId))}
+                        onclick={() => removeChat(folder.id, threadId)}
                       >
                         <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M5.47 5.47a.75.75 0 0 1 1.06 0L10 8.94l3.47-3.47a.75.75 0 1 1 1.06 1.06L11.06 10l3.47 3.47a.75.75 0 1 1-1.06 1.06L10 11.06l-3.47 3.47a.75.75 0 0 1-1.06-1.06L8.94 10 5.47 6.53a.75.75 0 0 1 0-1.06" /></svg>
                       </button>
@@ -371,7 +433,7 @@
 
       <form class="new" onsubmit={addFolder}>
         <input class="field" placeholder="New folder name" maxlength={MAX_FOLDER_NAME} bind:value={newName} aria-label="New folder name" />
-        <button class="btn primary" type="submit" disabled={!newName.trim()}>Create</button>
+        <button class="btn primary" type="submit" disabled={!newName.trim() || addingFolder}>Create</button>
       </form>
     </div>
   </section>
