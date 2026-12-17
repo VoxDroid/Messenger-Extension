@@ -226,6 +226,98 @@ export function scan(doc: Document = document): ScanResult {
   return { nav, listHost, rows };
 }
 
+/**
+ * The round button next to "Chats" (Messenger's new-message button) and the
+ * group it sits in. ChatDock copies that button so its own buttons get exactly
+ * Messenger's look, in both themes, even after Messenger restyles it.
+ */
+export function findHeaderButtons(nav: HTMLElement): { group: HTMLElement; template: HTMLElement } | null {
+  const heading = nav.querySelector('h1, [role="heading"]');
+  const header = heading && Array.from(nav.querySelectorAll<HTMLElement>(`[${A.chrome}]`)).find((c) => c.contains(heading));
+  if (!header) return null;
+  const buttons = Array.from(header.querySelectorAll<HTMLElement>('[role="button"], a[role="link"]')).filter(
+    (b) => !heading.contains(b) && !b.closest(`[${A.own}]`) && b.querySelector('svg'),
+  );
+  const last = buttons.filter((b) => b.getAttribute('role') === 'button').at(-1) ?? buttons.at(-1);
+  // The button sits in a wrapper (a span) inside the group that lines the buttons up.
+  const wrapper = last?.parentElement;
+  const group = wrapper?.parentElement;
+  if (!last || !wrapper || !group || wrapper.children.length !== 1) return null;
+  return { group, template: wrapper };
+}
+
+/**
+ * A copy of Messenger's header button with a new icon and label. The copy has
+ * no React wiring, so only the handlers added here run.
+ */
+export function cloneHeaderButton(template: HTMLElement, label: string, iconSvg: string, onClick: (el: HTMLElement) => void) {
+  const wrapper = template.cloneNode(true) as HTMLElement;
+  wrapper.setAttribute(A.own, '');
+  const button = wrapper.firstElementChild as HTMLElement;
+  for (const attr of ['aria-label', 'aria-current', 'href', 'aria-describedby', 'aria-expanded', 'aria-pressed', 'id']) {
+    button.removeAttribute(attr);
+  }
+  if (button.tagName === 'A') button.removeAttribute('href');
+  button.setAttribute('role', 'button');
+  button.setAttribute('tabindex', '0');
+  // Drop extra content such as notification badges or hidden labels, keep the hover overlay.
+  for (const child of Array.from(button.children)) {
+    if (child.tagName.toLowerCase() === 'svg') continue;
+    if (child.getAttribute('role') === 'none') continue;
+    if (child.querySelector('svg')) {
+      // The icon may sit in a wrapper (like the Facebook link); keep the wrapper, drop siblings of the svg.
+      continue;
+    }
+    child.remove();
+  }
+  const oldSvg = button.querySelector('svg');
+  const template_ = document.createElement('template');
+  template_.innerHTML = iconSvg.trim();
+  const newSvg = template_.content.firstElementChild as SVGElement;
+  if (oldSvg) {
+    for (const attr of ['class', 'style', 'width', 'height']) {
+      const v = oldSvg.getAttribute(attr);
+      if (v !== null) newSvg.setAttribute(attr, v);
+    }
+    oldSvg.replaceWith(newSvg);
+  } else {
+    button.prepend(newSvg);
+  }
+  setButtonLabel(wrapper, label);
+  button.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onClick(button);
+  });
+  button.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onClick(button);
+    }
+  });
+  return wrapper;
+}
+
+export function setButtonLabel(wrapper: HTMLElement, label: string) {
+  const button = wrapper.firstElementChild as HTMLElement;
+  if (button.getAttribute('aria-label') !== label) {
+    button.setAttribute('aria-label', label);
+    button.title = label;
+  }
+}
+
+/** Swap the icon drawn in a cloned button; `name` keeps repeated calls from touching the DOM. */
+export function setButtonIcon(wrapper: HTMLElement, name: string, iconSvg: string) {
+  const svg = wrapper.querySelector('svg');
+  if (!svg || svg.getAttribute('data-mce-icon') === name) return;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = iconSvg.trim();
+  const next = tpl.content.firstElementChild as SVGElement;
+  svg.replaceChildren(...Array.from(next.childNodes));
+  svg.setAttribute('viewBox', next.getAttribute('viewBox') ?? '0 0 20 20');
+  svg.setAttribute('data-mce-icon', name);
+}
+
 /** Show only the rows whose thread is in `visible`; null shows every row. */
 export function applyFilter(rows: ChatRow[], visible: Set<string> | null) {
   for (const row of rows) {
