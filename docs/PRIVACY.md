@@ -4,9 +4,11 @@ Messenger Extension collects nothing and sends nothing.
 
 ## What it reads
 
-On `https://www.messenger.com/*` only, the extension reads the chat list in the sidebar: each chat's link (which holds its id), its name, and whether it is unread. It needs these to collapse the list, draw initials, mark unread chats and filter by folder.
+On `https://www.messenger.com/*` only, the extension reads the chat list in the sidebar: each chat's link (which holds its id), its name, and whether it is unread. It needs these to collapse the list, draw initials, mark unread chats and list the chats in a folder.
 
 When you rest the pointer on a chat, the hover card shows the last-message text and time that Messenger already put in that row of the list. That text is only displayed; it is never stored or sent. The extension does not open conversations or read anything else on the page.
+
+To list a folder's chats, the extension keeps what each row of the list showed (name, last-message text, time, unread, the photo's address and the chat's link) in memory for the open tab, and redraws it in the folder list. It is never written to storage and is gone when the tab closes or reloads. The photos are shown from the same addresses Messenger uses.
 
 ## What it stores
 

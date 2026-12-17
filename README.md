@@ -34,12 +34,16 @@ Two more switches blur chat names and last-message previews until you hover a ch
 
 **Last message on hover.** Rest the pointer on a chat and a card beside the list shows its name, time and whole last message, which Messenger cuts short in the list. It is especially handy in the collapsed dock. The text is read from the row Messenger already loaded; nothing is fetched.
 
-**Folders.** Make folders such as *School* or *Family* and put chats in them. Folder tabs sit above the chat list, styled like Messenger's own tabs; picking one shows only its chats. Unread counts show on each tab.
+**Folders.** Make folders such as *School* or *Family* and put chats in them. Folder tabs sit above the chat list, styled like Messenger's own tabs; picking one shows every chat in it, however far down Messenger's list it is. Unread counts show on each tab.
 
 - Add a chat: right-click it and tick a folder, or drag the chat onto a folder tab. <kbd>Shift</kbd> + right-click still opens the browser's own menu.
 - Manage a folder: right-click its tab to rename, recolor, reorder or delete it, or use the settings page.
 - A chat can be in several folders. Deleting a folder never touches the chats.
 - Folders are backed up and restored from a JSON file.
+
+Messenger only draws the chats near where you have scrolled and loads older ones later, so hiding the other rows would leave a folder half empty. Instead, an open folder gets its own list, drawn in Messenger's row layout over Messenger's: each chat shows its photo, name, last message and unread dot as Messenger last showed them, and stays current while Messenger updates. Chats you have not scrolled past since opening Messenger show their saved name until they appear. Clicking a chat opens it in place, without reloading. Searching hands the list back to Messenger.
+
+**Motion.** Collapsing and expanding morph the list, the conversation and each photo into place. Menus grow from where you clicked, the hover card glides between chats, the selected folder tab slides, rows reorder when a new message moves a chat up, and the initials fade in as frosted glass. Everything runs on spring curves on the compositor, and turns off when the system asks for reduced motion.
 
 **Settings page.** Everything else (initials style and color, blur switches, hover card, folder management, backup and shortcuts) is on the extension's settings page. Click the extension's toolbar icon to open it.
 
@@ -71,7 +75,7 @@ Then open or reload messenger.com.
 
 ## Privacy
 
-Messenger Extension runs only on `https://www.messenger.com/*` and asks for one permission, `storage`. Settings and folders live in the browser's local extension storage. To list folder members and link chats that Messenger has not loaded yet, it stores the name and id of each chat you put in a folder, on this device only. It makes no network requests, has no analytics, and reads no messages. See [docs/PRIVACY.md](docs/PRIVACY.md).
+Messenger Extension runs only on `https://www.messenger.com/*` and asks for one permission, `storage`. Settings and folders live in the browser's local extension storage. To list folder members and link chats that Messenger has not loaded yet, it stores the name and id of each chat you put in a folder, on this device only. What the folder list shows from other chats (last message, photo address) is kept in memory for the open tab and never stored. It makes no network requests, has no analytics, and reads no messages. See [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Development
 
@@ -95,7 +99,8 @@ Built with [WXT](https://wxt.dev), [Svelte 5](https://svelte.dev) and TypeScript
 
 ## Known limits
 
-- Messenger loads chats as you scroll. A folder can only show chats that are loaded; the rest are listed under the folder tabs as links.
+- A folder chat that Messenger has not drawn since the page opened shows its saved name and no preview until you scroll past it once or it gets a new message. Its photo, preview and unread dot then fill in.
+- The collapse animation needs the View Transitions API (Chrome and Edge 111+, Firefox 144+). Older browsers switch instantly.
 - Messenger changes its page often. The extension avoids its generated class names, but a large redesign can still break it. Please [open an issue](../../issues) if something looks off.
 - The hover card shows what Messenger put in the row. For a very long message Messenger may already have shortened it.
 - Only messenger.com is supported, not the Messages page on facebook.com.

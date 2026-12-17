@@ -14,13 +14,17 @@ src/
 │     ├─ icons.ts            SVG icons for the header buttons
 │     ├─ state.svelte.ts     reactive state shared by the Svelte components
 │     ├─ actions.ts          folder actions and popover helpers
+│     ├─ hover.ts            timing of the last-message card
 │     ├─ FolderBar.svelte    folder tabs, right-click folder menu, folder options
+│     ├─ FolderList.svelte   the open folder's own chat list
 │     └─ HoverCard.svelte    the last-message card
 ├─ components/
 │  └─ Switch.svelte          a settings row with a switch
 └─ lib/
    ├─ text.ts                thread ids, initials, readable text color (pure)
    ├─ folders.ts             folder operations and backup parsing (pure)
+   ├─ order.ts               best-known order of all chats seen (pure)
+   ├─ motion.ts              spring curves and reduced-motion helpers
    └─ storage.ts             typed extension storage items and settings normalization
 ```
 
@@ -49,7 +53,7 @@ Messenger's atomic classes use doubled selectors (`.x1abc.x1abc`) for some prope
 
 ## Keeping up with a live page
 
-Messenger re-renders constantly. `index.ts` watches `document.body` with a `MutationObserver` and runs `apply()` at most once per animation frame. `apply()` scans, tags, filters rows for the open folder, and puts the folder bar and header buttons back if Messenger moved them.
+Messenger re-renders constantly. `index.ts` watches `document.body` with a `MutationObserver` and runs `apply()` at most once per animation frame. `apply()` scans, tags, records what each row shows, and puts the folder bar and header buttons back if Messenger moved them.
 
 Every write in `dom.ts` first checks whether the value is already right. A second scan therefore changes nothing, the observer sees no new mutations, and the loop stops. A test (`settles: a second scan changes nothing`) guards this.
 
@@ -61,11 +65,35 @@ The copied wrapper is `display: contents`, so the 12 px gap goes on the button i
 
 ## Right-click menu and hover card
 
-One set of listeners on the chat list (`contextmenu`, `pointerover`, `pointerleave`, `scroll`) drives both. Right-clicking a row opens the folder menu at the pointer and marks the row with `data-mce-menu-open`, so it keeps its hover color; <kbd>Shift</kbd> + right-click is left to the browser. Resting the pointer on a row for 450 ms reads it with `previewOf()` and shows the card beside the list; leaving the list, scrolling or a settings change hides it.
+One set of listeners on the chat list (`contextmenu`, `pointerover`, `pointerleave`, `scroll`) drives both. Right-clicking a row opens the folder menu at the pointer and marks the row with `data-mce-menu-open`, so it keeps its hover color; <kbd>Shift</kbd> + right-click is left to the browser. Resting the pointer on a row for 450 ms reads it with `previewOf()` and shows the card beside the list; once a card is showing, moving to another chat swaps it at once (`hover.ts`). Leaving the list, scrolling or a settings change hides it. The folder list uses the same timing.
+
+## Folder list
+
+Messenger's chat list is virtualized: only rows near the scroll position are rendered (`div[data-virtualized="false"]`), the rest are empty 72 px placeholders, and older chats load when a "Loading..." status at the end scrolls into view. Filtering Messenger's rows would therefore miss folder members and leave gaps.
+
+So an open folder gets its own list, `FolderList.svelte`:
+
+- Each scan records every rendered row (name, last message, time, unread, photo URLs, link path) in `ui.seen`, in memory only. `mergeOrder()` in `lib/order.ts` splices each scan's slice of ids into `ui.order`, the best-known recency order of every chat seen, so a chat that gets a new message moves to the top while the rest keep their places.
+- The folder's members are sorted by that order. Members not seen yet come last, with the name saved in `threadNames`.
+- `index.ts` measures Messenger's list host and passes its box, and the inset of Messenger's rows, to the list, which is positioned over it inside the folder bar's shadow host. Its rows copy Messenger's metrics (72 px, 56 px photo, 15/13 px text, 3 px above center) and line up to the pixel.
+- Messenger's list stays laid out underneath with `visibility: hidden; opacity: 0`, so its virtualizer keeps rendering and the cache keeps updating.
+- A click on a row clicks Messenger's own link for that chat when it is rendered, so Messenger's router opens it. Otherwise the address is changed with `history.pushState` and Messenger is told with a `popstate` event; if the page title has not changed 1.5 s later, the page is loaded at the chat's address.
+- While Messenger's search box has focus or text, the folder list steps aside so search results show.
+
+## Motion
+
+Two curves are shared everywhere: `--mce-spring` for moves (a damped spring with a 0.5 % settle) and `--mce-smooth` for fades (critically damped). Both are sampled into CSS `linear()` easings, and `lib/motion.ts` has the same springs as functions for Svelte transitions.
+
+- **Collapse and expand** run inside `document.startViewTransition()`. The chat list, the conversation pane, the two header buttons and the photos in view get a `view-transition-name`, so each morphs from its old box to its new one on the compositor while Messenger lays out the final state once. The list and pane are clipped to their moving edges with `object-fit: none`, so text slides instead of stretching; the pane shows the wider of its two snapshots (`data-mce-vt="collapse"` or `"expand"`) so there is never a double edge.
+- **Switching between All and a folder** crossfades the page in a view transition; between folders the rows animate with `animate:flip` and fade in staggered.
+- **Popovers** animate with `@starting-style` and `transition-behavior: allow-discrete`, growing from the point they were opened at (`placePopover` sets `transform-origin`). Once open, a move glides (`--mce-glide`), which is how the hover card follows the pointer from chat to chat.
+- **Smaller pieces**: a pill slides under the selected folder tab (a ring in the dock), unread dots and counts pop in, the initials fade in while the glass frost thickens, and buttons press in.
+
+`prefers-reduced-motion: reduce` turns all of it off: `ms()` returns 0 for Svelte transitions, view transitions are skipped, and CSS transitions are removed.
 
 ## Initials
 
-Each photo gets one `span[data-mce-initials]` badge, hidden until privacy mode is on. The badge inherits Messenger's font and is drawn at 20 px / 600 for the 56 px avatar. The glass style keeps the photo and frosts it with `backdrop-filter: blur(16px)`; the other styles hide the photo and fill the badge. Grey is mixed from Messenger's own `--primary-text` and card background, so it suits either theme.
+Each photo gets one `span[data-mce-initials]` badge, invisible until privacy mode is on, when it fades in. The badge inherits Messenger's font and is drawn at 20 px / 600 for the 56 px avatar. The glass style keeps the photo and frosts it with `backdrop-filter: blur(16px)`; the other styles hide the photo and fill the badge. Grey is mixed from Messenger's own `--primary-text` and card background, so it suits either theme.
 
 While collapsed, the visible name is hidden, so each chat link gets `aria-label` with the chat name (marked `data-mce-labelled`, so only those labels are removed again).
 

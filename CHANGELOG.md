@@ -7,7 +7,8 @@ First version.
 - Collapse the chat list into a dock of chat photos, with unread dots and adjustable width.
 - Hide chat photos behind initials in Messenger's font, in one style for every chat: glass, grey, blue or a custom color. Optional blur of chat names and message previews.
 - Hover card with a chat's name, time and whole last message.
-- Folders: tabs above the chat list, add chats by right-click or drag and drop, rename, recolor, reorder, delete, unread counts, links to chats not loaded yet.
+- Folders: tabs above the chat list, add chats by right-click or drag and drop, rename, recolor, reorder, delete, unread counts. An open folder lists every chat in it with its own list in Messenger's row layout, including chats Messenger has scrolled out of its list.
+- Spring-based motion: collapse and expand morph with view transitions; menus, the hover card, folder tabs, rows, initials and unread dots animate; all of it respects reduced motion.
 - Privacy and collapse buttons inside Messenger's *Chats* header, copied from Messenger's own button.
 - Settings page for everything else, opened from the toolbar icon.
 - Keyboard shortcuts <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> and <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>.
