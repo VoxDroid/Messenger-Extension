@@ -1,0 +1,141 @@
+/*
+ * Styles injected into messenger.com. They only target the data-mce-*
+ * attributes that dom.ts sets, and the html-level switches index.ts sets:
+ *   data-mce-collapsed, data-mce-privacy, data-mce-blur-names,
+ *   data-mce-blur-previews, data-mce-folders
+ * Colors come from Messenger's own theme variables, so light and dark both work.
+ */
+
+/* ---------- Shared ---------- */
+
+[data-mce-item] {
+  position: relative;
+}
+
+[data-mce-item][data-mce-hidden] {
+  display: none !important;
+}
+
+[data-mce-initials] {
+  display: none;
+}
+
+/* ---------- Collapsed dock ---------- */
+
+html[data-mce-collapsed] [data-mce-nav] {
+  min-width: 0 !important;
+  width: var(--mce-dock-width, 80px) !important;
+  max-width: var(--mce-dock-width, 80px) !important;
+  flex: 0 0 var(--mce-dock-width, 80px) !important;
+}
+
+html[data-mce-collapsed] [data-mce-nav] [data-mce-chrome],
+html[data-mce-collapsed] [data-mce-text-col],
+html[data-mce-collapsed] [data-mce-side-col],
+html[data-mce-collapsed] [data-mce-options],
+html[data-mce-collapsed] [data-mce-folder-btn] {
+  display: none !important;
+}
+
+html[data-mce-collapsed] [data-mce-list-host] {
+  overflow-x: hidden !important;
+}
+
+html[data-mce-collapsed] [data-mce-avatar-col] {
+  position: relative;
+  margin-inline: auto !important;
+}
+
+/* Unread chats get Messenger's blue dot on the photo, since the side column is hidden. */
+html[data-mce-collapsed] [data-mce-item][data-mce-unread] [data-mce-avatar-col]::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0;
+  z-index: 2;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent, #0866ff);
+  box-shadow: 0 0 0 3px var(--messenger-card-background, #fff);
+  pointer-events: none;
+}
+
+/* ---------- Privacy: initials instead of photos ---------- */
+
+html[data-mce-privacy] [data-mce-avatar] {
+  position: relative;
+}
+
+html[data-mce-privacy] [data-mce-avatar] :is(img, image, video) {
+  visibility: hidden !important;
+}
+
+html[data-mce-privacy] [data-mce-initials] {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--mce-badge, #0866ff) 82%, #fff),
+    var(--mce-badge, #0866ff) 55%,
+    color-mix(in srgb, var(--mce-badge, #0866ff) 70%, #000)
+  );
+  color: #fff;
+  font: 600 18px/1 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 1px rgb(0 0 0 / 0.18);
+  pointer-events: none;
+  user-select: none;
+}
+
+/* ---------- Privacy: blur names and previews until hovered ---------- */
+
+html[data-mce-blur-names] [data-mce-item] [data-mce-name],
+html[data-mce-blur-previews] [data-mce-item] [data-mce-preview] {
+  filter: blur(5px);
+  transition: filter 0.15s ease;
+}
+
+html[data-mce-blur-names] [data-mce-item]:hover [data-mce-name],
+html[data-mce-blur-previews] [data-mce-item]:hover [data-mce-preview],
+html[data-mce-blur-names] [data-mce-item]:focus-within [data-mce-name],
+html[data-mce-blur-previews] [data-mce-item]:focus-within [data-mce-preview] {
+  filter: none;
+}
+
+/* ---------- Folder button on each chat row ---------- */
+
+[data-mce-folder-btn] {
+  position: absolute;
+  top: 50%;
+  inset-inline-end: 56px;
+  z-index: 3;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--media-inner-border, rgb(0 0 0 / 0.1));
+  border-radius: 50%;
+  background: var(--popover-background, #fff);
+  color: var(--secondary-icon, #65676b);
+  box-shadow: 0 2px 6px var(--shadow-2, rgb(0 0 0 / 0.2));
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+[data-mce-folder-btn]:hover {
+  color: var(--accent, #0866ff);
+}
+
+html[data-mce-folders] [data-mce-item]:hover [data-mce-folder-btn],
+html[data-mce-folders] [data-mce-folder-btn]:focus-visible,
+html[data-mce-folders] [data-mce-folder-btn][aria-expanded='true'] {
+  display: flex;
+}
