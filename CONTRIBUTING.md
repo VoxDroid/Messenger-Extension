@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. ChatDock is small on purpose: collapse, privacy and folders. Ideas outside that are welcome as issues first.
+Thanks for helping. Messenger Extension is small on purpose: collapse, privacy, hover previews and folders. Ideas outside that are welcome as issues first.
 
 ## Reporting a broken layout
 

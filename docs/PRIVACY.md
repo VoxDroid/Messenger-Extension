@@ -1,24 +1,26 @@
 # Privacy policy
 
-ChatDock for Messenger collects nothing and sends nothing.
+Messenger Extension collects nothing and sends nothing.
 
 ## What it reads
 
-On `https://www.messenger.com/*` only, ChatDock reads the chat list in the sidebar: each chat's link (which holds its id), its name, and whether it is unread. It needs these to collapse the list, draw initials, mark unread chats and filter by folder. It does not read messages or anything else on the page.
+On `https://www.messenger.com/*` only, the extension reads the chat list in the sidebar: each chat's link (which holds its id), its name, and whether it is unread. It needs these to collapse the list, draw initials, mark unread chats and filter by folder.
+
+When you rest the pointer on a chat, the hover card shows the last-message text and time that Messenger already put in that row of the list. That text is only displayed; it is never stored or sent. The extension does not open conversations or read anything else on the page.
 
 ## What it stores
 
 In the browser's local extension storage (`storage.local`), on this device only:
 
-- your settings (collapsed, privacy switches, folder bar, dock width);
+- your settings (collapsed, privacy switches, initials style and color, hover card, folder bar, dock width);
 - your folders: name, color and the ids of the chats in them;
-- the last seen name of each chat you put in a folder, so the menu can list folder members.
+- the last seen name of each chat you put in a folder, so the settings page can list folder members.
 
 Removing the extension deletes all of it. *Export folders* writes the same data to a file you choose.
 
 ## What it sends
 
-Nothing. ChatDock makes no network requests, loads no remote code and has no analytics or tracking.
+Nothing. The extension makes no network requests, loads no remote code and has no analytics or tracking.
 
 ## Permissions
 

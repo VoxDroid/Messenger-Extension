@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="docs/images/icon.png" width="128" height="128" alt="ChatDock icon: a blue chat bubble holding a short chat list">
+  <img src="docs/images/icon.png" width="128" height="128" alt="Messenger Extension icon: a blue chat bubble holding a short chat list">
 </p>
 
-<h1 align="center">ChatDock for Messenger</h1>
+<h1 align="center">Messenger Extension</h1>
 
 <p align="center">
   A small browser extension for <a href="https://www.messenger.com">messenger.com</a> that folds the chat list into a column of chat photos,
-  hides those photos when people can see your screen, and sorts your chats into folders.
+  hides those photos when people can see your screen, shows a chat's whole last message on hover, and sorts your chats into folders.
 </p>
 
 <p align="center">
@@ -17,18 +17,31 @@
 
 ## Features
 
-**Collapse the chat list.** One click shrinks the chat list to a narrow dock of chat photos, so the conversation gets the room. Unread chats keep Messenger's blue dot, and hovering a photo shows the chat's name. The width of the dock is adjustable (64–120 px).
+**Controls on the chat list itself.** There is no popup. Two buttons join Messenger's own in the *Chats* header, 12 px apart like Messenger's: the eye hides chat photos (it lights up while they are hidden) and the panel button collapses the list. They are copies of Messenger's own header button, so they match it in light and dark mode. When the list is collapsed, they stack at the top of the dock.
 
-**Privacy mode.** Replaces every chat photo in the list with the chat's initials on a flat color ("weekend plans" becomes **WP**). Two more switches blur chat names and last-message previews until you hover a chat.
+**Collapse the chat list.** One click shrinks the chat list to a narrow dock of chat photos, so the conversation gets the room. Unread chats keep Messenger's blue dot. The width of the dock is adjustable (72–120 px).
+
+**Hide chat photos.** Replaces every chat photo with the chat's initials ("weekend plans" becomes **WP**), in Messenger's own font. Every chat uses the same style, picked in the settings:
+
+| Style | Looks like |
+| --- | --- |
+| Glass (default) | frosted glass over the photo; only its colors show through |
+| Grey | Messenger's default profile picture |
+| Blue | Messenger's selected-tab blue |
+| Custom | any one color; the initials switch to black or white to stay readable |
+
+Two more switches blur chat names and last-message previews until you hover a chat.
+
+**Last message on hover.** Rest the pointer on a chat and a card beside the list shows its name, time and whole last message, which Messenger cuts short in the list. It is especially handy in the collapsed dock. The text is read from the row Messenger already loaded; nothing is fetched.
 
 **Folders.** Make folders such as *School* or *Family* and put chats in them. Folder tabs sit above the chat list, styled like Messenger's own tabs; picking one shows only its chats. Unread counts show on each tab.
 
-- Add a chat: hover it and press the folder button, or drag the chat onto a folder tab.
-- Manage a folder: right-click its tab to rename, recolor, reorder or delete it.
+- Add a chat: right-click it and tick a folder, or drag the chat onto a folder tab. <kbd>Shift</kbd> + right-click still opens the browser's own menu.
+- Manage a folder: right-click its tab to rename, recolor, reorder or delete it, or use the settings page.
 - A chat can be in several folders. Deleting a folder never touches the chats.
 - Folders are backed up and restored from a JSON file.
 
-**Built into the page.** There is no popup. ChatDock adds two buttons to the *Chats* header next to Messenger's own: one opens the ChatDock menu, the other collapses the list. They are copies of Messenger's own header button, so they match it in light and dark mode. The browser toolbar icon opens the same menu.
+**Settings page.** Everything else (initials style and color, blur switches, hover card, folder management, backup and shortcuts) is on the extension's settings page. Click the extension's toolbar icon to open it.
 
 | Shortcut | Action |
 | --- | --- |
@@ -39,7 +52,7 @@ Shortcuts can be changed at `chrome://extensions/shortcuts` (Chrome, Edge) or *M
 
 ## Install
 
-ChatDock is not in the browser stores yet. Build it from source (see [Development](#development)), or download a zip from the [Releases](../../releases) page when one is published.
+Messenger Extension is not in the browser stores yet. Build it from source (see [Development](#development)), or download a zip from the [Releases](../../releases) page when one is published.
 
 ### Chrome, Edge and other Chromium browsers
 
@@ -58,7 +71,7 @@ Then open or reload messenger.com.
 
 ## Privacy
 
-ChatDock runs only on `https://www.messenger.com/*` and asks for one permission, `storage`. Settings and folders live in the browser's local extension storage. To list folder members and link chats that Messenger has not loaded yet, it stores the name and id of each chat you put in a folder, on this device only. It makes no network requests, has no analytics, and reads no messages. See [docs/PRIVACY.md](docs/PRIVACY.md).
+Messenger Extension runs only on `https://www.messenger.com/*` and asks for one permission, `storage`. Settings and folders live in the browser's local extension storage. To list folder members and link chats that Messenger has not loaded yet, it stores the name and id of each chat you put in a folder, on this device only. It makes no network requests, has no analytics, and reads no messages. See [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Development
 
@@ -76,16 +89,17 @@ pnpm icons          # re-render the icons with Blender (headless)
 
 Built with [WXT](https://wxt.dev), [Svelte 5](https://svelte.dev) and TypeScript. More in:
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how ChatDock finds Messenger's chat list without class names, and how the pieces fit.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the extension finds Messenger's chat list without class names, and how the pieces fit.
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): project layout, testing, icons and releases.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to report a broken layout and send changes.
 
 ## Known limits
 
 - Messenger loads chats as you scroll. A folder can only show chats that are loaded; the rest are listed under the folder tabs as links.
-- Messenger changes its page often. ChatDock avoids its generated class names, but a large redesign can still break it. Please [open an issue](../../issues) if something looks off.
+- Messenger changes its page often. The extension avoids its generated class names, but a large redesign can still break it. Please [open an issue](../../issues) if something looks off.
+- The hover card shows what Messenger put in the row. For a very long message Messenger may already have shortened it.
 - Only messenger.com is supported, not the Messages page on facebook.com.
 
 ## License
 
-[MIT](LICENSE). ChatDock is an independent project, not made by or affiliated with Meta. Messenger is a trademark of Meta Platforms, Inc.
+[MIT](LICENSE). Messenger Extension is an independent project, not made by or affiliated with Meta. Messenger is a trademark of Meta Platforms, Inc.
