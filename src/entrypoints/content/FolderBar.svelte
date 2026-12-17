@@ -102,6 +102,15 @@
     editingId = null;
   }
 
+  async function startRename(folder: Folder) {
+    // Hide the popover first: hiding it later would pull focus away from the name field.
+    if (folderMenuEl?.matches(':popover-open')) folderMenuEl.hidePopover();
+    folderMenu = null;
+    if (collapsed) await updateSettings({ collapsed: false });
+    editDraft = folder.name;
+    editingId = folder.id;
+  }
+
   function focusOnMount(node: HTMLInputElement) {
     node.focus();
     node.select();
@@ -398,12 +407,7 @@
     <button
       class="menu-item"
       role="menuitem"
-      onclick={async () => {
-        folderMenu = null;
-        if (collapsed) await updateSettings({ collapsed: false });
-        editDraft = f.name;
-        editingId = f.id;
-      }}>Rename</button
+      onclick={() => startRename(f)}>Rename</button
     >
     <button class="menu-item" role="menuitem" onclick={() => updateFolders((list) => moveFolder(list, f.id, -1))}>Move left</button>
     <button class="menu-item" role="menuitem" onclick={() => updateFolders((list) => moveFolder(list, f.id, 1))}>Move right</button>
@@ -696,7 +700,7 @@
   }
 
   .menu-item.danger {
-    color: #e41e3f;
+    color: var(--error-text, #f02849);
   }
 
   .grow {
@@ -722,13 +726,13 @@
   .swatches {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 5px;
     padding: 0 8px 8px;
   }
 
   .swatch.big {
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
     padding: 0;
     border: 0;
     cursor: pointer;
