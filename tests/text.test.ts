@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colorFor, initials, PALETTE, threadIdFromHref } from '../src/lib/text';
+import { initials, textOn, threadIdFromHref } from '../src/lib/text';
 
 describe('threadIdFromHref', () => {
   it('reads normal and end-to-end encrypted chat links', () => {
@@ -40,9 +40,12 @@ describe('initials', () => {
   });
 });
 
-describe('colorFor', () => {
-  it('is stable and from the palette', () => {
-    expect(colorFor('Class 4B')).toBe(colorFor('Class 4B'));
-    expect(PALETTE).toContain(colorFor('anything'));
+describe('textOn', () => {
+  it('picks readable text for a background', () => {
+    expect(textOn('#0866FF')).toBe('#ffffff');
+    expect(textOn('#1F1F1F')).toBe('#ffffff');
+    expect(textOn('#F7B928')).toBe('#000000');
+    expect(textOn('#FFFFFF')).toBe('#000000');
+    expect(textOn('nonsense')).toBe('#ffffff');
   });
 });

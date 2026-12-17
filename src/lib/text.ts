@@ -2,16 +2,19 @@
  * Small, DOM-free helpers. Kept pure so they can be unit tested.
  */
 
-/** Colors used for privacy avatars and folders. Picked to sit well on both Messenger themes. */
+/**
+ * Folder colors. Taken from Messenger's chat themes and toned to read on both
+ * light and dark backgrounds; used only as small markers.
+ */
 export const PALETTE = [
-  '#0866FF', // Messenger blue
-  '#A033FF', // violet
-  '#FF5280', // pink
-  '#FF7061', // coral
-  '#F7B928', // amber
-  '#31A24C', // green
-  '#00A3A3', // teal
-  '#5B6BFF', // indigo
+  '#0866FF', // blue
+  '#7B61FF', // purple
+  '#E4405F', // red
+  '#F5793A', // orange
+  '#E0A800', // yellow
+  '#2E9E58', // green
+  '#0097A7', // teal
+  '#8A8D91', // grey
 ] as const;
 
 /** Thread id from a chat link such as `/t/123/` or `https://www.messenger.com/e2ee/t/123/`. */
@@ -44,16 +47,15 @@ export function initials(name: string, max = 2): string {
   return firstSymbol ?? '?';
 }
 
-/** Stable 32-bit hash (FNV-1a) so a chat keeps the same color between visits. */
-export function hash(text: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return h >>> 0;
-}
-
-export function colorFor(key: string): string {
-  return PALETTE[hash(key) % PALETTE.length]!;
+/** Black or white, whichever reads better on a #rrggbb background. */
+export function textOn(hex: string): '#000000' | '#ffffff' {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (!m) return '#ffffff';
+  const [r, g, b] = m.slice(1).map((h) => {
+    const c = parseInt(h, 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  // Contrast with white vs. black; pick the larger.
+  return (1.05 / (luminance + 0.05) >= (luminance + 0.05) / 0.05) ? '#ffffff' : '#000000';
 }
