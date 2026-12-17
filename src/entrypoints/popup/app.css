@@ -1,0 +1,351 @@
+/* Popup theme: Messenger's palette, following the system light or dark mode. */
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --card: #f0f2f5;
+  --text: #050505;
+  --muted: #65676b;
+  --border: #ced0d4;
+  --hover: rgb(0 0 0 / 0.05);
+  --track: #bcc0c4;
+  --accent: #0866ff;
+  --danger: #e41e3f;
+  --accent-gradient: linear-gradient(135deg, #0866ff 0%, #a033ff 60%, #ff5280 100%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1f1f1f;
+    --card: #2a2a2a;
+    --text: #e4e6eb;
+    --muted: #b0b3b8;
+    --border: #3e4042;
+    --hover: rgb(255 255 255 / 0.08);
+    --track: #4e4f50;
+    --accent: #4599ff;
+    --danger: #f3425f;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.35 system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
+body {
+  width: 340px;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px 10px;
+}
+
+header h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  background: var(--accent-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+header p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+header .open {
+  margin-inline-start: auto;
+  padding: 6px 10px;
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+section {
+  padding: 6px 2px;
+  border-top: 1px solid var(--border);
+}
+
+h2 {
+  margin: 6px 10px 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px 8px;
+  font-size: 13px;
+}
+
+.slider.dim {
+  opacity: 0.55;
+}
+
+.slider input {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+.slider output {
+  width: 44px;
+  color: var(--muted);
+  text-align: end;
+}
+
+.empty {
+  margin: 4px 10px 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.folders,
+.chats {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.folder-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 6px;
+  border-radius: 8px;
+}
+
+.folder-row:hover {
+  background: var(--hover);
+}
+
+.expand,
+.name,
+.actions button,
+.chats button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.expand {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 32px;
+  padding: 0;
+}
+
+.dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-align: start;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.muted {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.rename {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+  background: var(--bg);
+  outline: none;
+}
+
+.actions {
+  display: flex;
+}
+
+.actions button {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+
+.actions button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.actions button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.actions .danger:hover:not(:disabled) {
+  color: var(--danger);
+}
+
+.details {
+  margin: 2px 6px 8px 34px;
+}
+
+.swatches {
+  display: flex;
+  gap: 6px;
+  padding: 4px 0 8px;
+}
+
+.swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.swatch.picked {
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 4px var(--text);
+}
+
+.chats li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  font-size: 13px;
+}
+
+.chats a {
+  flex: 1;
+  overflow: hidden;
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chats a:hover {
+  color: var(--accent);
+}
+
+.chats button {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.chats button:hover {
+  color: var(--danger);
+}
+
+.add,
+.backup {
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px 4px;
+}
+
+.add input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 17px;
+  background: var(--card);
+  outline: none;
+}
+
+.add input:focus {
+  border-color: var(--accent);
+}
+
+.add button,
+.backup button {
+  height: 34px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 17px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.add button {
+  background: var(--accent-gradient);
+  color: #fff;
+}
+
+.add button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.backup button {
+  flex: 1;
+  background: var(--card);
+}
+
+.backup button:hover {
+  background: var(--hover);
+}
+
+.notice {
+  margin: 6px 10px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+footer {
+  padding: 8px 10px 0;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
