@@ -1,13 +1,20 @@
 <!--
   A card beside the chat list with the hovered chat's whole last message.
   Messenger already puts the full text in each row and only cuts it short
-  with CSS, so the card reads it from there; nothing is fetched.
+  with CSS, so the card reads it from there; nothing is fetched. Moving to
+  another chat glides the open card to it.
 -->
 <script lang="ts">
   import { placePopover, hidePopover } from './actions';
-  import { ui } from './state.svelte';
+  import { ui, type Hover } from './state.svelte';
 
   let el = $state<HTMLElement>();
+  /** The last card shown, kept while the card fades out. */
+  let shown = $state<Hover | null>(null);
+
+  $effect.pre(() => {
+    if (ui.hover) shown = ui.hover;
+  });
 
   $effect(() => {
     const hover = ui.hover;
@@ -17,8 +24,8 @@
 </script>
 
 <div class="card" popover="manual" bind:this={el} role="tooltip">
-  {#if ui.hover}
-    {@const h = ui.hover}
+  {#if shown}
+    {@const h = shown}
     <div class="head">
       <span class="name">{h.name}</span>
       {#if h.time}<span class="time">{h.time}</span>{/if}
@@ -51,6 +58,49 @@
     font-size: 15px;
     line-height: 1.3333;
     pointer-events: none;
+  }
+
+  /*
+   * Grows from where it was opened and fades, on a spring; fades out on close.
+   * Once open, moving it glides (--mce-glide is set by placePopover).
+   */
+  .card {
+    opacity: 0;
+    transform: scale(0.96);
+    transition:
+      opacity 0.16s var(--mce-smooth),
+      transform 0.16s var(--mce-smooth),
+      top var(--mce-glide, 0s) var(--mce-spring),
+      left var(--mce-glide, 0s) var(--mce-spring),
+      display 0.16s allow-discrete,
+      overlay 0.16s allow-discrete;
+  }
+
+  .card:popover-open {
+    opacity: 1;
+    transform: none;
+    transition:
+      opacity 0.22s var(--mce-smooth),
+      transform 0.42s var(--mce-spring),
+      top var(--mce-glide, 0s) var(--mce-spring),
+      left var(--mce-glide, 0s) var(--mce-spring),
+      display 0.42s allow-discrete,
+      overlay 0.42s allow-discrete;
+  }
+
+  @starting-style {
+    .card:popover-open {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card,
+    .card:popover-open {
+      transform: none;
+      transition: opacity 0.12s linear, display 0.12s allow-discrete, overlay 0.12s allow-discrete;
+    }
   }
 
   .head {

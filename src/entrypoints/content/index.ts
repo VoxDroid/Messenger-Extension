@@ -1,4 +1,4 @@
-import { mount, unmount } from 'svelte';
+import { flushSync, mount, unmount } from 'svelte';
 import { foldersOf } from '@/lib/folders';
 import {
   activeFolderItem,
@@ -9,12 +9,15 @@ import {
   threadNamesItem,
   updateSettings,
 } from '@/lib/storage';
-import { textOn } from '@/lib/text';
+import { reducedMotion } from '@/lib/motion';
+import { mergeOrder } from '@/lib/order';
+import { textOn, threadIdFromHref } from '@/lib/text';
 import {
   A,
-  applyFilter,
   cloneHeaderButton,
   findHeaderButtons,
+  findPane,
+  findSearchInput,
   itemAt,
   previewOf,
   scan,
@@ -23,6 +26,7 @@ import {
   type ScanResult,
 } from './dom';
 import FolderBar from './FolderBar.svelte';
+import { cardPosition, hoverEnter, hoverLeave } from './hover';
 import { ICON_COLLAPSE, ICON_EXPAND, ICON_EYE_OFF } from './icons';
 import pageCss from './page.css?inline';
 import { ui, type RowInfo } from './state.svelte';
@@ -36,8 +40,8 @@ const ROOT_FLAGS = {
 } as const;
 
 const MENU_OPEN = 'data-mce-menu-open';
-/** How long the pointer rests on a chat before its last message shows. */
-const HOVER_DELAY = 450;
+const FOLDER_VIEW = 'data-mce-folder-view';
+const VIEW_TRANSITION = 'data-mce-vt';
 
 export default defineContentScript({
   matches: ['https://www.messenger.com/*'],
@@ -133,7 +137,7 @@ export default defineContentScript({
       const threadId = item?.getAttribute(A.thread);
       if (!item || !threadId) return;
       e.preventDefault();
-      hideHover();
+      hoverLeave();
       // Opened by keyboard (menu key, Shift+F10) there is no pointer position; use the row.
       let { clientX: x, clientY: y } = e;
       if (!x && !y) {
@@ -147,47 +151,129 @@ export default defineContentScript({
 
     // ---------- hover a chat: its whole last message ----------
 
-    let hoverTimer = 0;
-    let hoverItem: HTMLElement | null = null;
-
-    function hideHover() {
-      clearTimeout(hoverTimer);
-      hoverItem = null;
-      if (ui.hover) ui.hover = null;
-    }
-
-    function showHover(item: HTMLElement) {
-      const preview = previewOf(item);
-      const nav = last?.nav;
-      if (!preview || !nav || ui.picker) return;
-      const row = item.getBoundingClientRect();
-      ui.hover = { ...preview, x: nav.getBoundingClientRect().right + 8, y: row.top };
-    }
-
     const onPointerOver = (e: PointerEvent) => {
       if (!ui.settings.hoverPreview || e.pointerType === 'touch') return;
       const item = itemAt(e.target);
-      if (item === hoverItem) return;
-      hideHover();
-      if (!item) return;
-      hoverItem = item;
-      hoverTimer = window.setTimeout(() => showHover(item), HOVER_DELAY);
+      const id = item?.getAttribute(A.thread);
+      if (!item || !id) return hoverLeave();
+      hoverEnter(id, () => {
+        const preview = previewOf(item);
+        const nav = last?.nav;
+        if (!preview || !nav || !item.isConnected) return null;
+        return { ...preview, ...cardPosition(item.getBoundingClientRect(), nav.getBoundingClientRect()) };
+      });
     };
 
-    const onPointerLeave = () => hideHover();
+    // Messenger's search results replace the list; the folder list steps aside while searching.
+    const onSearchChange = () => schedule();
 
     let listeningOn: HTMLElement | null = null;
     function listen(nav: HTMLElement | null) {
       if (nav === listeningOn) return;
       listeningOn?.removeEventListener('contextmenu', onContextMenu);
       listeningOn?.removeEventListener('pointerover', onPointerOver);
-      listeningOn?.removeEventListener('pointerleave', onPointerLeave);
-      listeningOn?.removeEventListener('scroll', hideHover, true);
+      listeningOn?.removeEventListener('pointerleave', hoverLeave);
+      listeningOn?.removeEventListener('scroll', hoverLeave, true);
+      for (const type of ['focusin', 'focusout', 'input'] as const) listeningOn?.removeEventListener(type, onSearchChange);
+      resizes.disconnect();
       listeningOn = nav;
       nav?.addEventListener('contextmenu', onContextMenu);
       nav?.addEventListener('pointerover', onPointerOver);
-      nav?.addEventListener('pointerleave', onPointerLeave);
-      nav?.addEventListener('scroll', hideHover, true);
+      nav?.addEventListener('pointerleave', hoverLeave);
+      nav?.addEventListener('scroll', hoverLeave, true);
+      for (const type of ['focusin', 'focusout', 'input'] as const) nav?.addEventListener(type, onSearchChange);
+      if (nav) resizes.observe(nav);
+    }
+
+    /** The folder list is drawn over Messenger's list; size changes move it along. */
+    const resizes = new ResizeObserver(() => schedule());
+
+    function searching(nav: HTMLElement | null): boolean {
+      const input = nav ? findSearchInput(nav) : null;
+      return !!input && (document.activeElement === input || !!input.value);
+    }
+
+    function updatePanel(result: ScanResult) {
+      const listHost = result.listHost;
+      if (!ui.folderView || !listHost || !barMounted) {
+        if (ui.panel) ui.panel = null;
+        return;
+      }
+      const host = bar.shadowHost.getBoundingClientRect();
+      const list = listHost.getBoundingClientRect();
+      // Messenger's rows are inset from the list (and leave room for its scrollbar); keep the last known inset.
+      const link = result.rows[0]?.link.getBoundingClientRect();
+      const box = {
+        x: Math.round(list.left - host.left),
+        y: Math.round(list.top - host.top),
+        width: Math.round(list.width),
+        height: Math.round(list.height),
+        start: link?.width ? Math.round(link.left - list.left) : (ui.panel?.start ?? 8),
+        end: link?.width ? Math.round(list.right - link.right) : (ui.panel?.end ?? 8),
+      };
+      const p = ui.panel;
+      if (!p || (Object.keys(box) as (keyof typeof box)[]).some((k) => p[k] !== box[k])) ui.panel = box;
+    }
+
+    // ---------- animated layout changes ----------
+
+    /**
+     * Run a layout change inside a view transition (see page.css). To collapse
+     * or expand, the chat list, conversation pane, header buttons and the
+     * photos in view are named so each morphs on its own; a swap crossfades.
+     */
+    async function transition(update: () => void, kind: 'collapse' | 'expand' | 'swap') {
+      const root = document.documentElement;
+      const run = () => {
+        update();
+        flushSync();
+      };
+      if (!document.startViewTransition || reducedMotion() || document.visibilityState !== 'visible' || root.hasAttribute(VIEW_TRANSITION)) {
+        run();
+        return;
+      }
+      const named: HTMLElement[] = [];
+      const name = (el: Element | null | undefined, value: string, cls?: string) => {
+        if (!(el instanceof HTMLElement)) return;
+        el.style.setProperty('view-transition-name', value);
+        if (cls) el.style.setProperty('view-transition-class', cls);
+        named.push(el);
+      };
+      if (kind !== 'swap' && last?.nav) {
+        name(last.nav, 'mce-list');
+        name(findPane(last.nav), 'mce-pane');
+        name(privacyButton?.firstElementChild, 'mce-btn-0', 'mce-glide');
+        name(collapseButton?.firstElementChild, 'mce-btn-1', 'mce-glide');
+        if (!ui.folderView) {
+          const view = last.nav.getBoundingClientRect();
+          let i = 0;
+          for (const row of last.rows) {
+            const avatar = row.link.querySelector(`[${A.avatar}]`);
+            const r = avatar?.getBoundingClientRect();
+            if (!r || r.bottom < view.top || r.top > Math.min(view.bottom, innerHeight)) continue;
+            name(avatar, `mce-av-${i++}`, 'mce-glide');
+            if (i >= 24) break;
+          }
+        }
+      }
+      root.setAttribute(VIEW_TRANSITION, kind);
+      try {
+        await document.startViewTransition(run).finished;
+      } catch {
+        // A skipped transition still applied the update.
+      } finally {
+        for (const el of named) {
+          el.style.removeProperty('view-transition-name');
+          el.style.removeProperty('view-transition-class');
+        }
+        root.removeAttribute(VIEW_TRANSITION);
+      }
+    }
+
+    function folderViewFor(activeFolder: string | null, nav: HTMLElement | null) {
+      return Boolean(
+        ui.settings.showFolders && activeFolder && ui.folders.some((f) => f.id === activeFolder) && !searching(nav),
+      );
     }
 
     // ---------- applying settings to the page ----------
@@ -226,8 +312,11 @@ export default defineContentScript({
       last = result;
       listen(result.nav);
 
-      const active = s.showFolders ? ui.folders.find((f) => f.id === ui.activeFolder) : undefined;
-      applyFilter(result.rows, active ? new Set(active.threadIds) : null);
+      const folderView = folderViewFor(ui.activeFolder, result.nav);
+      if (ui.folderView !== folderView) ui.folderView = folderView;
+      root.toggleAttribute(FOLDER_VIEW, folderView);
+      const current = threadIdFromHref(location.pathname);
+      if (ui.current !== current) ui.current = current;
 
       if (result.listHost) {
         if (!barMounted) {
@@ -239,15 +328,29 @@ export default defineContentScript({
         }
         placeButtons(result);
       }
+      updatePanel(result);
 
       if (!ui.picker && menuItem) markMenuItem(null);
-      if (hoverItem && !hoverItem.isConnected) hideHover();
 
-      const rows = result.rows.map(({ threadId, name, unread }) => ({ threadId, name, unread }));
+      const rows: RowInfo[] = result.rows.map(({ threadId, name, unread, text, time, ago, photos, path }) => ({
+        threadId,
+        name,
+        unread,
+        text,
+        time,
+        ago,
+        photos,
+        path,
+      }));
       const key = JSON.stringify(rows);
       if (key !== rowsKey) {
         rowsKey = key;
         ui.rows = rows;
+        // Remember every chat seen, so a folder can list chats Messenger has stopped rendering.
+        const seen = { ...ui.seen };
+        for (const row of rows) seen[row.threadId] = row;
+        ui.seen = seen;
+        ui.order = mergeOrder(ui.order, rows.map((r) => r.threadId));
         rememberNames(rows);
       }
     }
@@ -264,9 +367,15 @@ export default defineContentScript({
 
     const unwatch = [
       settingsItem.watch((v) => {
-        ui.settings = normalizeSettings(v);
-        hideHover();
-        schedule();
+        const next = normalizeSettings(v);
+        const layout = next.collapsed !== ui.settings.collapsed;
+        hoverLeave();
+        const update = () => {
+          ui.settings = next;
+          apply();
+        };
+        if (layout) void transition(update, next.collapsed ? 'collapse' : 'expand');
+        else update();
       }),
       foldersItem.watch((v) => {
         ui.folders = v ?? [];
@@ -277,8 +386,14 @@ export default defineContentScript({
         schedule();
       }),
       activeFolderItem.watch((v) => {
-        ui.activeFolder = v;
-        schedule();
+        // Between "All" and a folder the lists swap, so the page crossfades; between folders the rows move themselves.
+        const swaps = folderViewFor(v, last?.nav ?? null) !== ui.folderView;
+        const update = () => {
+          ui.activeFolder = v;
+          apply();
+        };
+        if (swaps) void transition(update, 'swap');
+        else update();
       }),
       threadNamesItem.watch((v) => {
         ui.threadNames = v ?? {};
@@ -293,7 +408,8 @@ export default defineContentScript({
       observer.disconnect();
       unwatch.forEach((stop) => stop());
       listen(null);
-      hideHover();
+      hoverLeave();
+      document.documentElement.removeAttribute(FOLDER_VIEW);
       bar.remove();
       style.remove();
       const root = document.documentElement;

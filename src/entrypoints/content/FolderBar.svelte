@@ -1,15 +1,22 @@
 <!--
   Folder tabs above Messenger's chat list, styled like Messenger's own filter
   tabs. In the collapsed dock they become a column of round folder badges.
-  Also renders the popovers: the folder menu for one chat (right-click a chat),
-  the options for one folder (right-click a tab) and the hover card. Popovers
-  sit in the top layer, so Messenger's scroll containers never clip them.
+  Also renders the open folder's list (FolderList) and the popovers: the
+  folder menu for one chat (right-click a chat), the options for one folder
+  (right-click a tab) and the hover card. Popovers sit in the top layer, so
+  Messenger's scroll containers never clip them.
+
+  The selected tab is marked by one pill that slides between tabs.
 -->
 <script lang="ts">
+  import { flip } from 'svelte/animate';
+  import { scale } from 'svelte/transition';
+  import { ms, spring } from '@/lib/motion';
   import { deleteFolder, moveFolder, recolorFolder, renameFolder, MAX_FOLDER_NAME, type Folder } from '@/lib/folders';
   import { activeFolderItem, updateFolders, updateSettings } from '@/lib/storage';
   import { initials, PALETTE, threadIdFromHref } from '@/lib/text';
   import { addToFolder, createFolderWith, hidePopover, nameOf, placePopover, toggleInFolder } from './actions';
+  import FolderList from './FolderList.svelte';
   import HoverCard from './HoverCard.svelte';
   import { ui } from './state.svelte';
 
@@ -17,17 +24,11 @@
   const active = $derived(ui.folders.find((f) => f.id === ui.activeFolder) ?? null);
 
   const unreadIn = $derived.by(() => {
-    const unread = new Set(ui.rows.filter((r) => r.unread).map((r) => r.threadId));
+    // Every chat seen this session, so chats Messenger has scrolled out of its list still count.
+    const unread = new Set(Object.values(ui.seen).filter((r) => r.unread).map((r) => r.threadId));
     const counts: Record<string, number> = {};
     for (const f of ui.folders) counts[f.id] = f.threadIds.filter((t) => unread.has(t)).length;
     return counts;
-  });
-
-  /** Chats in the open folder that Messenger has not loaded into the list yet. */
-  const notLoaded = $derived.by(() => {
-    if (!active) return [];
-    const loaded = new Set(ui.rows.map((r) => r.threadId));
-    return active.threadIds.filter((t) => !loaded.has(t));
   });
 
   let creating = $state(false);
@@ -36,14 +37,54 @@
   let editingId = $state<string | null>(null);
   let editDraft = $state('');
   let dropTarget = $state<string | null>(null);
-  let showMissing = $state(false);
   let folderMenu = $state<{ id: string; x: number; y: number } | null>(null);
   let pickerDraft = $state('');
 
   let pickerEl = $state<HTMLElement>();
   let folderMenuEl = $state<HTMLElement>();
+  let tabsEl = $state<HTMLElement>();
 
-  const menuFolder = $derived(folderMenu ? ui.folders.find((f) => f.id === folderMenu!.id) : undefined);
+  // Popovers keep showing their last content while they fade out.
+  let pickerThread = $state<string | null>(null);
+  let menuId = $state<string | null>(null);
+  $effect.pre(() => {
+    if (ui.picker) pickerThread = ui.picker.threadId;
+    if (folderMenu) menuId = folderMenu.id;
+  });
+
+  const menuFolder = $derived(menuId ? ui.folders.find((f) => f.id === menuId) : undefined);
+
+  // ---------- the sliding pill under the selected tab ----------
+
+  let pill = $state<{ x: number; y: number; w: number; h: number; moving: boolean } | null>(null);
+
+  function measurePill() {
+    const tab = tabsEl?.querySelector<HTMLElement>('.tab.selected');
+    if (!tab) {
+      pill = null;
+      return;
+    }
+    const next = { x: tab.offsetLeft, y: tab.offsetTop, w: tab.offsetWidth, h: tab.offsetHeight };
+    const p = pill;
+    if (p && p.x === next.x && p.y === next.y && p.w === next.w && p.h === next.h) return;
+    // The first placement and layout switches (dock and bar) jump; selecting another tab slides.
+    pill = { ...next, moving: !!p && p.h === next.h };
+  }
+
+  $effect(() => {
+    // Re-measure when the selection, the tabs or the layout change.
+    void [ui.activeFolder, ui.folders, collapsed, editingId, creating, unreadIn];
+    if (!tabsEl) return;
+    measurePill();
+    const observer = new ResizeObserver(measurePill);
+    observer.observe(tabsEl);
+    for (const tab of Array.from(tabsEl.children)) observer.observe(tab);
+    return () => observer.disconnect();
+  });
+
+  function tabIn(node: Element) {
+    return scale(node, { start: 0.6, duration: ms(420), easing: spring, opacity: 0 });
+  }
 
   function select(id: string | null) {
     void activeFolderItem.setValue(ui.activeFolder === id ? null : id);
@@ -112,6 +153,7 @@
     const picker = ui.picker;
     if (picker && pickerEl) {
       pickerDraft = '';
+      void pickerThread;
       placePopover(pickerEl, picker.x, picker.y);
       pickerEl.querySelector<HTMLElement>('.item, .field')?.focus({ preventScroll: true });
     } else {
@@ -154,7 +196,17 @@
 
 {#if ui.settings.showFolders}
   <div class="bar" class:collapsed>
-    <div class="tabs" role="tablist" aria-label="Folders">
+    <div class="tabs" role="tablist" aria-label="Folders" bind:this={tabsEl}>
+      {#if pill}
+        <span
+          class="pill"
+          class:moving={pill.moving}
+          style:width="{pill.w}px"
+          style:height="{pill.h}px"
+          style:transform="translate({pill.x}px, {pill.y}px)"
+          aria-hidden="true"
+        ></span>
+      {/if}
       <button class="tab all" class:selected={!active} role="tab" aria-selected={!active} title="All chats" onclick={() => select(null)}>
         {#if collapsed}
           <span class="badge all-badge" aria-hidden="true">
@@ -167,6 +219,7 @@
       </button>
 
       {#each ui.folders as folder (folder.id)}
+        <span class="slot" animate:flip={{ duration: ms(480), easing: spring }} in:tabIn>
         {#if editingId === folder.id && !collapsed}
           <input
             class="tab-input"
@@ -203,10 +256,11 @@
               <span class="label">{folder.name}</span>
             {/if}
             {#if unreadIn[folder.id]}
-              <span class="count">{unreadIn[folder.id]}<span class="sr"> unread</span></span>
+              <span class="count" transition:scale={{ start: 0.4, duration: ms(380), easing: spring }}>{unreadIn[folder.id]}<span class="sr"> unread</span></span>
             {/if}
           </button>
         {/if}
+        </span>
       {/each}
 
       {#if collapsed}
@@ -241,31 +295,14 @@
       {/if}
     </div>
 
-    {#if active && !collapsed}
-      {#if active.threadIds.length === 0}
-        <p class="note">No chats in {active.name} yet. Right-click a chat to add it, or drag it onto the folder.</p>
-      {:else if notLoaded.length}
-        <div class="note">
-          <button class="link" onclick={() => (showMissing = !showMissing)} aria-expanded={showMissing}>
-            {notLoaded.length} more {notLoaded.length === 1 ? "chat isn't" : "chats aren't"} loaded yet
-          </button>
-          {#if showMissing}
-            <ul>
-              {#each notLoaded as threadId (threadId)}
-                <li><a href={`https://www.messenger.com/t/${threadId}/`}>{nameOf(threadId)}</a></li>
-              {/each}
-            </ul>
-          {/if}
-        </div>
-      {/if}
-    {/if}
   </div>
+  <FolderList />
 {/if}
 
 <!-- Folder menu for one chat, opened by right-clicking it. -->
 <div class="pop" popover="manual" bind:this={pickerEl} role="menu" aria-label="Folders for this chat">
-  {#if ui.picker}
-    {@const threadId = ui.picker.threadId}
+  {#if pickerThread}
+    {@const threadId = pickerThread}
     <div class="pop-title">Folders for {nameOf(threadId)}</div>
     {#each ui.folders as folder (folder.id)}
       {@const inFolder = folder.threadIds.includes(threadId)}
@@ -330,6 +367,7 @@
 
 <style>
   :host {
+    position: relative;
     display: block;
   }
 
@@ -356,10 +394,47 @@
   }
 
   .tabs {
+    position: relative;
     display: flex;
     gap: 4px;
     overflow-x: auto;
     scrollbar-width: none;
+  }
+
+  /* Folder tabs sit in slots so they can slide when the order changes. */
+  .slot {
+    display: flex;
+    flex: none;
+  }
+
+  .pill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border-radius: 18px;
+    background: var(--primary-deemphasized-button-background, #ebf5ff);
+    pointer-events: none;
+  }
+
+  .pill.moving {
+    transition:
+      transform 0.55s var(--mce-spring),
+      width 0.55s var(--mce-spring);
+  }
+
+  .tab,
+  .add {
+    position: relative;
+    transition:
+      background-color 0.2s var(--mce-smooth),
+      color 0.25s var(--mce-smooth),
+      transform 0.4s var(--mce-spring);
+  }
+
+  .tab:active,
+  .add:active {
+    transform: scale(0.94);
+    transition-duration: 0.12s;
   }
 
   .tab {
@@ -383,8 +458,11 @@
   }
 
   .tab.selected {
-    background: var(--primary-deemphasized-button-background, #ebf5ff);
     color: var(--primary-deemphasized-button-text, #0064d1);
+  }
+
+  .tab.selected:hover {
+    background: transparent;
   }
 
   .tab.drop,
@@ -438,30 +516,6 @@
     background: var(--comment-background, #f0f2f5);
     box-shadow: inset 0 0 0 2px var(--accent, #0866ff);
     outline: none;
-  }
-
-  .note {
-    margin: 6px 4px 0;
-    color: var(--secondary-text, #65676b);
-    font-size: 13px;
-  }
-
-  .note ul {
-    margin: 4px 0 0;
-    padding-left: 18px;
-  }
-
-  .note a {
-    color: var(--primary-text, #050505);
-  }
-
-  .link {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--primary-deemphasized-button-text, #0064d1);
-    font-weight: 600;
-    cursor: pointer;
   }
 
   .sr {
@@ -523,10 +577,19 @@
     color: var(--primary-icon, #050505);
   }
 
-  .collapsed .tab.selected .badge {
-    box-shadow:
-      0 0 0 2px var(--messenger-card-background, #fff),
-      0 0 0 4px var(--accent, #0866ff);
+  /* In the dock the pill is a ring that slides from badge to badge. */
+  .collapsed .pill {
+    border-radius: 50%;
+    background: transparent;
+    box-shadow: inset 0 0 0 2px var(--accent, #0866ff);
+  }
+
+  .collapsed .pill.moving {
+    transition: transform 0.55s var(--mce-spring);
+  }
+
+  .collapsed .slot {
+    justify-content: center;
   }
 
   .collapsed .count {
@@ -563,6 +626,49 @@
       inset 0 0 0 1px var(--shadow-inset, rgb(255 255 255 / 0.5));
   }
 
+  /*
+   * Grows from where it was opened and fades, on a spring; fades out on close.
+   * Once open, moving it glides (--mce-glide is set by placePopover).
+   */
+  .pop {
+    opacity: 0;
+    transform: scale(0.96);
+    transition:
+      opacity 0.16s var(--mce-smooth),
+      transform 0.16s var(--mce-smooth),
+      top var(--mce-glide, 0s) var(--mce-spring),
+      left var(--mce-glide, 0s) var(--mce-spring),
+      display 0.16s allow-discrete,
+      overlay 0.16s allow-discrete;
+  }
+
+  .pop:popover-open {
+    opacity: 1;
+    transform: none;
+    transition:
+      opacity 0.22s var(--mce-smooth),
+      transform 0.42s var(--mce-spring),
+      top var(--mce-glide, 0s) var(--mce-spring),
+      left var(--mce-glide, 0s) var(--mce-spring),
+      display 0.42s allow-discrete,
+      overlay 0.42s allow-discrete;
+  }
+
+  @starting-style {
+    .pop:popover-open {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pop,
+    .pop:popover-open {
+      transform: none;
+      transition: opacity 0.12s linear, display 0.12s allow-discrete, overlay 0.12s allow-discrete;
+    }
+  }
+
   .pop-title {
     padding: 4px 8px 8px;
     overflow: hidden;
@@ -591,6 +697,21 @@
   .item:focus-visible {
     background: var(--hover-overlay, rgb(0 0 0 / 0.05));
     outline: none;
+  }
+
+  .item {
+    transition: background-color 0.15s var(--mce-smooth);
+  }
+
+  .check {
+    animation: check-in 0.42s var(--mce-spring);
+  }
+
+  @keyframes check-in {
+    from {
+      opacity: 0;
+      transform: scale(0.4);
+    }
   }
 
   .item.danger {
@@ -698,5 +819,16 @@
   .btn:disabled {
     opacity: 0.4;
     cursor: default;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pill.moving,
+    .tab,
+    .add,
+    .item,
+    .check {
+      transition: none;
+      animation: none;
+    }
   }
 </style>

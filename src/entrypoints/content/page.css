@@ -2,22 +2,33 @@
  * Styles injected into messenger.com. They only target the data-mce-*
  * attributes that dom.ts sets, and the switches index.ts sets on <html>:
  *   data-mce-collapsed, data-mce-privacy, data-mce-initials-style,
- *   data-mce-blur-names, data-mce-blur-previews, data-mce-folders
+ *   data-mce-blur-names, data-mce-blur-previews, data-mce-folders,
+ *   data-mce-folder-view, data-mce-vt (during a view transition)
  * Colors come from Messenger's own theme variables, so light and dark both work.
  */
+
+/* ---------- Motion ---------- */
+
+/*
+ * Damped springs sampled into linear() easings (see src/lib/motion.ts).
+ * --mce-spring: layout moves, quick start and a 0.5% settle.
+ * --mce-smooth: fades and small moves, critically damped.
+ */
+:root {
+  --mce-spring: linear(0, 0.0211, 0.0745, 0.1479, 0.2321, 0.3204, 0.408, 0.4917, 0.5693, 0.6397, 0.7023, 0.7571, 0.8044, 0.8446, 0.8784, 0.9064, 0.9294, 0.9479, 0.9627, 0.9744, 0.9834, 0.9902, 0.9953, 0.999, 1.0016, 1.0033, 1.0043, 1.0048, 1.005, 1.0049, 1.0047, 1.0043, 1.0039, 1.0035, 1.003, 1.0026, 1.0022, 1.0019, 1.0015, 1.0013, 1);
+  --mce-smooth: linear(0, 0.0344, 0.1144, 0.2149, 0.3207, 0.4227, 0.5163, 0.5992, 0.671, 0.7319, 0.783, 0.8253, 0.86, 0.8883, 0.9112, 0.9297, 0.9444, 0.9562, 0.9656, 0.973, 0.9789, 0.9835, 0.9871, 0.99, 0.9922, 0.9939, 0.9953, 0.9964, 0.9972, 0.9978, 0.9983, 0.9987, 1);
+}
+
+@keyframes mce-pop {
+  from {
+    transform: scale(0);
+  }
+}
 
 /* ---------- Shared ---------- */
 
 [data-mce-item] {
   position: relative;
-}
-
-[data-mce-item][data-mce-hidden] {
-  display: none !important;
-}
-
-[data-mce-initials] {
-  display: none;
 }
 
 /* The chat whose folder menu is open keeps its hover color, like Messenger's own "…" menu. */
@@ -114,6 +125,7 @@ html[data-mce-collapsed] [data-mce-avatar-col] {
 /* Unread chats get Messenger's blue dot on the photo, since the side column is hidden. */
 html[data-mce-collapsed] [data-mce-item][data-mce-unread] [data-mce-avatar-col]::after {
   content: '';
+  animation: mce-pop 0.5s var(--mce-spring) backwards;
   position: absolute;
   top: 2px;
   inset-inline-end: -2px;
@@ -128,11 +140,12 @@ html[data-mce-collapsed] [data-mce-item][data-mce-unread] [data-mce-avatar-col]:
 
 /* ---------- Privacy: initials instead of photos ---------- */
 
-html[data-mce-privacy] [data-mce-avatar] {
+/* Every photo carries an initials badge; privacy mode fades it in over the photo. */
+[data-mce-avatar] {
   position: relative !important;
 }
 
-html[data-mce-privacy] [data-mce-initials] {
+[data-mce-initials] {
   position: absolute;
   inset: 0;
   z-index: 1;
@@ -146,40 +159,65 @@ html[data-mce-privacy] [data-mce-initials] {
   font-weight: 600;
   line-height: 1;
   letter-spacing: 0.01em;
+  opacity: 0;
+  visibility: hidden;
   pointer-events: none;
   user-select: none;
+  transition:
+    opacity 0.34s var(--mce-smooth),
+    visibility 0s linear 0.34s,
+    backdrop-filter 0.6s var(--mce-smooth),
+    -webkit-backdrop-filter 0.6s var(--mce-smooth),
+    background-color 0.3s var(--mce-smooth),
+    color 0.3s var(--mce-smooth);
 }
 
-/* Solid styles hide the photo underneath. */
+html[data-mce-privacy] [data-mce-initials] {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+/* Solid styles hide the photo once the badge has faded in over it. */
+[data-mce-avatar] :is(img, image, video) {
+  transition: visibility 0s;
+}
+
 html[data-mce-privacy]:not([data-mce-initials-style='glass']) [data-mce-avatar] :is(img, image, video) {
   visibility: hidden !important;
+  transition: visibility 0s linear 0.34s;
 }
 
-/* Glass: frosted glass over the photo; only its colors show through. */
-html[data-mce-privacy][data-mce-initials-style='glass'] [data-mce-initials] {
-  background: rgb(255 255 255 / 0.14);
-  -webkit-backdrop-filter: blur(16px) saturate(1.4) brightness(0.8);
-  backdrop-filter: blur(16px) saturate(1.4) brightness(0.8);
+/* Glass: frosted glass over the photo; only its colors show through. The frost thickens as it fades in. */
+html[data-mce-initials-style='glass'] [data-mce-initials] {
+  background-color: rgb(255 255 255 / 0.14);
+  -webkit-backdrop-filter: blur(0px) saturate(1) brightness(1);
+  backdrop-filter: blur(0px) saturate(1) brightness(1);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
   color: #fff;
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
 }
 
+html[data-mce-privacy][data-mce-initials-style='glass'] [data-mce-initials] {
+  -webkit-backdrop-filter: blur(16px) saturate(1.4) brightness(0.8);
+  backdrop-filter: blur(16px) saturate(1.4) brightness(0.8);
+}
+
 /* Grey: like Messenger's default profile picture, in either theme. */
-html[data-mce-privacy][data-mce-initials-style='neutral'] [data-mce-initials] {
-  background: color-mix(in srgb, var(--primary-text, #050505) 12%, var(--messenger-card-background, #fff));
+html[data-mce-initials-style='neutral'] [data-mce-initials] {
+  background-color: color-mix(in srgb, var(--primary-text, #050505) 12%, var(--messenger-card-background, #fff));
   color: var(--secondary-text, #65676b);
 }
 
 /* Blue: Messenger's selected-tab blue. */
-html[data-mce-privacy][data-mce-initials-style='accent'] [data-mce-initials] {
-  background: var(--primary-deemphasized-button-background, #ebf5ff);
+html[data-mce-initials-style='accent'] [data-mce-initials] {
+  background-color: var(--primary-deemphasized-button-background, #ebf5ff);
   color: var(--primary-deemphasized-button-text, #0064d1);
 }
 
 /* Custom: one color picked in the extension's settings. */
-html[data-mce-privacy][data-mce-initials-style='custom'] [data-mce-initials] {
-  background: var(--mce-initials-bg, #0866ff);
+html[data-mce-initials-style='custom'] [data-mce-initials] {
+  background-color: var(--mce-initials-bg, #0866ff);
   color: var(--mce-initials-fg, #fff);
 }
 
@@ -188,7 +226,7 @@ html[data-mce-privacy][data-mce-initials-style='custom'] [data-mce-initials] {
 html[data-mce-blur-names] [data-mce-item] [data-mce-name],
 html[data-mce-blur-previews] [data-mce-item] [data-mce-preview] {
   filter: blur(5px);
-  transition: filter 0.15s ease;
+  transition: filter 0.3s var(--mce-smooth);
 }
 
 html[data-mce-blur-names] [data-mce-item]:hover [data-mce-name],
@@ -196,4 +234,149 @@ html[data-mce-blur-previews] [data-mce-item]:hover [data-mce-preview],
 html[data-mce-blur-names] [data-mce-item]:focus-within [data-mce-name],
 html[data-mce-blur-previews] [data-mce-item]:focus-within [data-mce-preview] {
   filter: none;
+}
+
+/* ---------- Folder view ---------- */
+
+/*
+ * While a folder is open, the extension's own list covers Messenger's. Messenger's
+ * list stays laid out underneath, so it keeps rendering and updating the rows
+ * the folder list reads from.
+ */
+html[data-mce-folder-view] [data-mce-list-host] {
+  /* Opacity as well: children set to visibility: visible (the initials) would still show. */
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* ---------- Collapse and expand: a view transition ---------- */
+
+/*
+ * index.ts names the chat list, the conversation pane, the two header buttons
+ * and the photos in view, then swaps the layout inside
+ * document.startViewTransition(). The browser morphs each named part from its
+ * old box to its new one on the compositor, so Messenger never re-lays out
+ * mid-animation. The list and pane keep their pixels unscaled and are clipped
+ * to their moving edges, so text slides rather than stretches.
+ */
+html[data-mce-vt]::view-transition-group(*) {
+  animation-duration: 0.62s;
+  animation-timing-function: var(--mce-spring);
+}
+
+html[data-mce-vt]::view-transition-old(*),
+html[data-mce-vt]::view-transition-new(*) {
+  animation-duration: 0.32s;
+  animation-timing-function: var(--mce-smooth);
+}
+
+html[data-mce-vt]::view-transition-group(mce-list),
+html[data-mce-vt]::view-transition-group(mce-pane) {
+  overflow: clip;
+}
+
+/*
+ * No crossfade for the list: the new list shows at once and its edge is
+ * carried by the moving clip, so there is never a double edge. The old list
+ * (names, or the dock) fades out beneath it.
+ *
+ * The pane shows whichever snapshot is wider, cut by the moving clip: the new
+ * one when it grows (collapse), the old one when it shrinks (expand), handing
+ * over to the new one once the edge has nearly arrived.
+ */
+html[data-mce-vt]::view-transition-new(mce-list) {
+  animation: none;
+  opacity: 1;
+}
+
+html[data-mce-vt]::view-transition-old(mce-list) {
+  animation: mce-fade-out 0.26s var(--mce-smooth) both;
+}
+
+html[data-mce-vt='collapse']::view-transition-new(mce-pane) {
+  animation: none;
+  opacity: 1;
+}
+
+html[data-mce-vt='collapse']::view-transition-old(mce-pane) {
+  animation: none;
+  opacity: 0;
+}
+
+html[data-mce-vt='expand']::view-transition-old(mce-pane) {
+  animation: mce-hand-over 0.62s linear both;
+}
+
+html[data-mce-vt='expand']::view-transition-new(mce-pane) {
+  animation: mce-hand-in 0.62s linear both;
+}
+
+@keyframes mce-hand-over {
+  0%,
+  55% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes mce-hand-in {
+  0%,
+  55% {
+    opacity: 0;
+  }
+
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes mce-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+html[data-mce-vt]::view-transition-old(mce-list),
+html[data-mce-vt]::view-transition-new(mce-list) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+}
+
+html[data-mce-vt]::view-transition-old(mce-pane),
+html[data-mce-vt]::view-transition-new(mce-pane) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  object-position: right top;
+}
+
+/* Photos and buttons keep their size, so they glide without a crossfade. */
+html[data-mce-vt]::view-transition-old(.mce-glide) {
+  animation: none;
+  opacity: 0;
+}
+
+html[data-mce-vt]::view-transition-new(.mce-glide) {
+  animation: none;
+}
+
+/* ---------- Reduced motion ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  [data-mce-initials],
+  [data-mce-avatar] :is(img, image, video),
+  [data-mce-item] [data-mce-name],
+  [data-mce-item] [data-mce-preview] {
+    transition: none !important;
+  }
+
+  html[data-mce-collapsed] [data-mce-item][data-mce-unread] [data-mce-avatar-col]::after {
+    animation: none;
+  }
 }
