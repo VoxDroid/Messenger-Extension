@@ -27,7 +27,8 @@ export default defineConfig({
           browser_specific_settings: {
             gecko: {
               id: 'chatdock@messenger-extension',
-              strict_min_version: '115.0',
+              // 125: first version with the Popover API used by ChatDock's menus.
+              strict_min_version: '125.0',
               data_collection_permissions: { required: ['none'] },
             },
           },
