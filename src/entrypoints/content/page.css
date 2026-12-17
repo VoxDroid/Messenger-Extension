@@ -20,6 +20,26 @@
   display: none;
 }
 
+/* ---------- ChatDock's header buttons ---------- */
+
+/* Expanded: the copied buttons join Messenger's own button row. */
+[data-mce-buttons] {
+  display: contents;
+}
+
+/* Collapsed: the header is hidden, so the buttons stack on top of the dock. */
+html[data-mce-collapsed] [data-mce-buttons] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0 8px;
+}
+
+html[data-mce-collapsed] [data-mce-buttons] > * {
+  margin: 0 !important;
+}
+
 /* ---------- Collapsed dock ---------- */
 
 html[data-mce-collapsed] [data-mce-nav] {
@@ -79,16 +99,9 @@ html[data-mce-privacy] [data-mce-initials] {
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--mce-badge, #0866ff) 82%, #fff),
-    var(--mce-badge, #0866ff) 55%,
-    color-mix(in srgb, var(--mce-badge, #0866ff) 70%, #000)
-  );
+  background: var(--mce-badge, #0866ff);
   color: #fff;
-  font: 600 18px/1 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  letter-spacing: 0.02em;
-  text-shadow: 0 1px 1px rgb(0 0 0 / 0.18);
+  font: 600 19px/1 inherit;
   pointer-events: none;
   user-select: none;
 }
