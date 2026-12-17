@@ -224,9 +224,31 @@ export default defineContentScript({
      */
     async function transition(update: () => void, kind: 'collapse' | 'expand' | 'swap') {
       const root = document.documentElement;
+      // Messenger's own header buttons (Facebook, new message) only exist while expanded.
+      // They fold into the collapse button and unfold out of it, so all four move as one set.
+      const anchor = collapseButton?.firstElementChild ?? null;
+      const header = kind !== 'swap' && last?.nav ? findHeaderButtons(last.nav) : null;
+      const folding = header
+        ? Array.from(header.group.children)
+            .filter((c) => c !== buttons)
+            .map((c) => c.firstElementChild)
+            .filter((el): el is HTMLElement => el instanceof HTMLElement)
+            .slice(0, 4)
+        : [];
+      const center = (r: DOMRect) => [r.left + r.width / 2, r.top + r.height / 2] as const;
+      const before = { anchor: anchor?.getBoundingClientRect(), folding: folding.map((el) => el.getBoundingClientRect()) };
+      let fold: { x: number; y: number }[] = [];
       const run = () => {
         update();
         flushSync();
+        const after = anchor?.getBoundingClientRect();
+        if (!before.anchor || !after) return;
+        // Collapse: from each button to where the collapse button lands. Expand: from where it was to each button.
+        fold = folding.map((el, i) => {
+          const [ax, ay] = center(kind === 'collapse' ? after : before.anchor!);
+          const [bx, by] = center(kind === 'collapse' ? before.folding[i]! : el.getBoundingClientRect());
+          return { x: Math.round(ax - bx), y: Math.round(ay - by) };
+        });
       };
       if (!document.startViewTransition || reducedMotion() || document.visibilityState !== 'visible' || root.hasAttribute(VIEW_TRANSITION)) {
         run();
@@ -242,8 +264,9 @@ export default defineContentScript({
       if (kind !== 'swap' && last?.nav) {
         name(last.nav, 'mce-list');
         name(findPane(last.nav), 'mce-pane');
-        name(privacyButton?.firstElementChild, 'mce-btn-0', 'mce-glide');
-        name(collapseButton?.firstElementChild, 'mce-btn-1', 'mce-glide');
+        name(privacyButton?.firstElementChild, 'mce-btn-0', 'mce-btn');
+        name(collapseButton?.firstElementChild, 'mce-btn-1', 'mce-btn');
+        folding.forEach((el, i) => name(el, `mce-fold-${i}`, 'mce-fold'));
         if (!ui.folderView) {
           const view = last.nav.getBoundingClientRect();
           let i = 0;
@@ -258,7 +281,9 @@ export default defineContentScript({
       }
       root.setAttribute(VIEW_TRANSITION, kind);
       try {
-        await document.startViewTransition(run).finished;
+        const vt = document.startViewTransition(run);
+        void vt.ready.then(() => animateFold(fold, kind)).catch(() => {});
+        await vt.finished;
       } catch {
         // A skipped transition still applied the update.
       } finally {
@@ -268,6 +293,33 @@ export default defineContentScript({
         }
         root.removeAttribute(VIEW_TRANSITION);
       }
+    }
+
+    /** Fold Messenger's header buttons into the collapse button, or unfold them out of it. */
+    function animateFold(fold: { x: number; y: number }[], kind: 'collapse' | 'expand' | 'swap') {
+      const style = getComputedStyle(document.documentElement);
+      const spring = style.getPropertyValue('--mce-spring').trim() || 'ease';
+      const smooth = style.getPropertyValue('--mce-smooth').trim() || 'ease';
+      fold.forEach(({ x, y }, i) => {
+        const away = `translate(${x}px, ${y}px) scale(0.5)`;
+        const animate = (pseudo: string, keyframes: Keyframe[], options: KeyframeAnimationOptions) => {
+          try {
+            document.documentElement.animate(keyframes, { ...options, pseudoElement: pseudo, fill: 'both' });
+          } catch {
+            // Browsers that cannot animate view-transition pseudo-elements keep the plain fade.
+          }
+        };
+        const delay = i * 28;
+        if (kind === 'collapse') {
+          const pseudo = `::view-transition-old(mce-fold-${i})`;
+          animate(pseudo, [{ transform: 'none' }, { transform: away }], { duration: 620, easing: spring, delay });
+          animate(pseudo, [{ opacity: 1 }, { opacity: 0 }], { duration: 280, easing: smooth, delay: delay + 60 });
+        } else if (kind === 'expand') {
+          const pseudo = `::view-transition-new(mce-fold-${i})`;
+          animate(pseudo, [{ transform: away }, { transform: 'none' }], { duration: 620, easing: spring, delay });
+          animate(pseudo, [{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: smooth, delay: delay + 80 });
+        }
+      });
     }
 
     function folderViewFor(activeFolder: string | null, nav: HTMLElement | null) {

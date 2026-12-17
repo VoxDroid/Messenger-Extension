@@ -356,7 +356,27 @@ html[data-mce-vt]::view-transition-new(mce-pane) {
   object-position: right top;
 }
 
-/* Photos and buttons keep their size, so they glide without a crossfade. */
+/*
+ * The header buttons move as one set: the eye and collapse buttons glide to
+ * their new place (the collapse icon crossfades to the expand icon on the way),
+ * and Messenger's own buttons fold into the collapse button or unfold out of it
+ * (index.ts animates those, since each one travels its own distance). The set
+ * stays above the sliding list.
+ */
+html[data-mce-vt]::view-transition-group(.mce-btn) {
+  z-index: 2;
+}
+
+html[data-mce-vt]::view-transition-group(.mce-fold) {
+  z-index: 1;
+}
+
+html[data-mce-vt]::view-transition-old(.mce-fold),
+html[data-mce-vt]::view-transition-new(.mce-fold) {
+  animation: none;
+}
+
+/* Photos keep their size, so they glide without a crossfade. */
 html[data-mce-vt]::view-transition-old(.mce-glide) {
   animation: none;
   opacity: 0;
