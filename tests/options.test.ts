@@ -37,6 +37,7 @@ beforeEach(() => {
     return anim as unknown as Animation;
   });
   vi.stubGlobal('confirm', vi.fn(() => true));
+    vi.spyOn(fakeBrowser.runtime, 'getManifest').mockReturnValueOnce({ version: '0.1.2' } as never);
   vi.spyOn(fakeBrowser.commands, 'getAll').mockImplementation((async () => [
     { name: 'toggle-collapse', description: 'Collapse or expand the chat list', shortcut: 'Alt+Shift+C' },
     { name: 'toggle-privacy', description: 'Hide or show chat photos', shortcut: '' },
@@ -69,6 +70,9 @@ describe('options App.svelte', () => {
     // Shortcuts rendered
     expect(host.textContent).toContain('Alt+Shift+C');
     expect(host.textContent).toContain('Not set');
+    expect(host.textContent).toContain('VoxDroid');
+    expect(host.textContent).toContain('VoxDroid/Messenger-Extension');
+    expect(host.textContent).toContain('v0.1.2');
 
     // Toggle all Switch inputs
     const switches = host.querySelectorAll<HTMLInputElement>('input[role="switch"]');

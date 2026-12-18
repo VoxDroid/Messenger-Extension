@@ -15,6 +15,26 @@
 
 ---
 
+## Screenshots
+
+### Without vs. with Messenger Extension
+
+| Without extension | With extension (header controls + folder bar) |
+| :---: | :---: |
+| ![Messenger without extension](docs/images/before-messenger.png) | ![Messenger with extension showing header controls and folder bar](docs/images/after-folders.png) |
+
+### Collapsed dock & privacy mode
+
+| Collapsed dock with hover preview | Privacy mode (glass initials + blurred names & previews) |
+| :---: | :---: |
+| ![Messenger collapsed chat dock with hover preview card](docs/images/after-collapsed.png) | ![Messenger privacy mode with frosted glass initials and blurred text](docs/images/after-privacy.png) |
+
+### Settings page
+
+<p align="center">
+  <img src="docs/images/settings.png" width="680" alt="Messenger Extension settings page showing chat list, privacy, folders, backup, keyboard shortcuts, and About section">
+</p>
+
 ## Features
 
 **Controls on the chat list itself.** There is no popup. Two buttons join Messenger's own in the *Chats* header, 12 px apart like Messenger's: the eye hides chat photos (it lights up while they are hidden) and the panel button collapses the list. They are copies of Messenger's own header button, so they match it in light and dark mode. When the list is collapsed, they stack at the top of the dock.
@@ -45,7 +65,7 @@ Messenger only draws the chats near where you have scrolled and loads older ones
 
 **Motion.** Collapsing and expanding morph the list, the conversation and each photo into place. Menus grow from where you clicked, the hover card glides between chats, the selected folder tab slides, rows reorder when a new message moves a chat up, and the initials fade in as frosted glass. Everything runs on spring curves on the compositor, and turns off when the system asks for reduced motion.
 
-**Settings page.** Everything else (initials style and color, blur switches, hover card, folder management, backup and shortcuts) is on the extension's settings page. Click the extension's toolbar icon to open it.
+**Settings page.** Everything else (initials style and color, blur switches, hover card, folder management, backup, shortcuts and repository/developer details) is on the extension's settings page. Click the extension's toolbar icon to open it.
 
 | Shortcut | Action |
 | --- | --- |
