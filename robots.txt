@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://voxdroid.github.io/Messenger-Extension/sitemap.xml
