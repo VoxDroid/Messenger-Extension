@@ -42,6 +42,15 @@
   import { HEX_COLOR, initials, PALETTE, paletteLabel, textOn } from '@/lib/text';
 
   const MAX_BACKUP_BYTES = 1_000_000;
+  const REPO_URL = 'https://github.com/VoxDroid/Messenger-Extension';
+  const DEVELOPER_URL = 'https://github.com/VoxDroid';
+  const version = (() => {
+    try {
+      return browser.runtime?.getManifest?.()?.version ?? '';
+    } catch {
+      return '';
+    }
+  })();
 
   let settings = $state<Settings>({ ...DEFAULT_SETTINGS });
   let draftDockWidth = $state(DEFAULT_SETTINGS.dockWidth);
@@ -566,6 +575,29 @@
         Change them on your browser's extension shortcuts page: chrome://extensions/shortcuts in Chrome, edge://extensions/shortcuts in Edge,
         or Add-ons Manager → gear menu → Manage Extension Shortcuts in Firefox.
       </p>
+    </div>
+  </section>
+
+  <section>
+    <h2>About</h2>
+    <div class="card pad-card">
+      <dl class="about">
+        <dt>Developer</dt>
+        <dd><a href={DEVELOPER_URL} target="_blank" rel="noreferrer">VoxDroid</a></dd>
+        <dt>Repository</dt>
+        <dd><a href={REPO_URL} target="_blank" rel="noreferrer">VoxDroid/Messenger-Extension</a></dd>
+        {#if version}
+          <dt>Version</dt>
+          <dd>v{version}</dd>
+        {/if}
+        <dt>License</dt>
+        <dd>MIT</dd>
+      </dl>
+      <div class="buttons about-links">
+        <a class="btn small" href={REPO_URL} target="_blank" rel="noreferrer">Source code</a>
+        <a class="btn small" href={`${REPO_URL}/releases`} target="_blank" rel="noreferrer">Releases</a>
+        <a class="btn small" href={`${REPO_URL}/issues`} target="_blank" rel="noreferrer">Report an issue</a>
+      </div>
     </div>
   </section>
 </main>
@@ -1098,5 +1130,41 @@
     font-family: inherit;
     font-size: 13px;
     font-weight: 600;
+  }
+
+  /* ---------- about ---------- */
+
+  .about {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 10px 20px;
+    margin: 0 0 14px;
+    align-items: baseline;
+  }
+
+  .about dt {
+    color: var(--secondary-text);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .about dd {
+    margin: 0;
+    font-weight: 500;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .about a {
+    color: var(--accent);
+    text-decoration: none;
+  }
+
+  .about a:hover {
+    text-decoration: underline;
+  }
+
+  .about-links a.btn {
+    text-decoration: none;
   }
 </style>
