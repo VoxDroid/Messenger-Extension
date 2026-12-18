@@ -1,0 +1,638 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Messenger Extension — Documentation</title>
+    <meta
+      name="description"
+      content="Full documentation for Messenger Extension: collapsible chat dock, privacy mode with frosted-glass initials, hover last-message preview, chat folders, architecture, and local privacy guarantees."
+    />
+    <link rel="icon" type="image/png" href="assets/favicon.png" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="appShell" class="app-shell">
+      <!-- Collapsible Documentation Rail (mirrors the extension's own collapsible dock) -->
+      <aside id="docRail" class="doc-rail" aria-label="Documentation navigation">
+        <div class="rail-top">
+          <a class="brand-link" href="#overview">
+            <img class="brand-icon" src="assets/icon.png" alt="Messenger Extension icon" />
+            <span class="brand-text">
+              <span class="brand-name">Messenger Extension</span>
+              <span class="brand-ver">v0.1.2 · MIT</span>
+            </span>
+          </a>
+          <button
+            id="collapseRail"
+            class="icon-btn"
+            type="button"
+            aria-pressed="false"
+            aria-label="Collapse navigation rail"
+            title="Collapse navigation rail"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <line x1="9" y1="4" x2="9" y2="20" />
+            </svg>
+          </button>
+        </div>
+
+        <nav class="rail-nav">
+          <a class="nav-item active" href="#overview">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5 12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+            <span class="nav-label">Overview</span>
+          </a>
+          <a class="nav-item" href="#screenshots">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+            <span class="nav-label">Before &amp; After</span>
+          </a>
+          <a class="nav-item" href="#features">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <span class="nav-label">Features</span>
+          </a>
+          <a class="nav-item" href="#install">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="nav-label">Installation</span>
+          </a>
+          <a class="nav-item" href="#how-it-works">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+            <span class="nav-label">How It Works</span>
+          </a>
+          <a class="nav-item" href="#privacy">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span class="nav-label">Privacy &amp; Security</span>
+          </a>
+          <a class="nav-item" href="#technology">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            <span class="nav-label">Technology Stack</span>
+          </a>
+          <a class="nav-item" href="#development">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><polyline points="7 9 10 12 7 15"/><line x1="12" y1="15" x2="17" y2="15"/></svg>
+            <span class="nav-label">Development</span>
+          </a>
+          <a class="nav-item" href="#shortcuts">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>
+            <span class="nav-label">Shortcuts &amp; Limits</span>
+          </a>
+        </nav>
+
+        <div class="rail-foot">
+          <a
+            class="btn btn-primary"
+            href="https://github.com/VoxDroid/Messenger-Extension/releases/latest"
+            target="_blank"
+            rel="noopener"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="rail-foot-label">Download v0.1.2</span>
+          </a>
+        </div>
+      </aside>
+
+      <!-- Main Documentation Workspace -->
+      <div class="main-pane">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button
+              id="mobileMenuBtn"
+              class="icon-btn mobile-menu-btn"
+              type="button"
+              aria-label="Open navigation menu"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+            </button>
+            <span class="crumb"><strong>VoxDroid</strong> / Messenger-Extension</span>
+          </div>
+          <div class="topbar-actions">
+            <button id="themeToggle" class="icon-btn" type="button" aria-label="Toggle theme"></button>
+            <a
+              class="btn btn-secondary"
+              href="https://github.com/VoxDroid/Messenger-Extension"
+              target="_blank"
+              rel="noopener"
+            >
+              Source on GitHub
+            </a>
+          </div>
+        </header>
+
+        <main class="content-wrap">
+          <!-- 1. Overview / Hero -->
+          <section id="overview" class="doc-section">
+            <div class="hero-card">
+              <div>
+                <div class="hero-eyebrow">Release v0.1.2 · Zero network requests</div>
+                <h1 class="hero-title">A cleaner sidebar for messenger.com</h1>
+                <p class="hero-lead">
+                  Messenger Extension folds the chat list into a narrow photo dock, hides chat photos and previews when people can see your screen, shows a chat's full last message on hover, and organizes conversations into local folders.
+                </p>
+                <div class="hero-cta">
+                  <a
+                    class="btn btn-primary"
+                    href="https://github.com/VoxDroid/Messenger-Extension/releases/latest"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    Download v0.1.2
+                  </a>
+                  <a class="btn btn-secondary" href="#install">Install guide</a>
+                  <a class="btn btn-subtle" href="#how-it-works">Architecture</a>
+                </div>
+                <div class="browser-strip">
+                  <span class="pill"><span class="pill-dot"></span>Chrome &amp; Chromium 130+</span>
+                  <span class="pill"><span class="pill-dot green"></span>Microsoft Edge 130+</span>
+                  <span class="pill"><span class="pill-dot pink"></span>Firefox 129+</span>
+                </div>
+              </div>
+
+              <div class="hero-visual">
+                <img
+                  src="assets/hero-dock-3d.png"
+                  alt="Isometric 3D Blender render showing the Messenger Extension bubble, collapsible chat dock with folder tabs, frosted-glass hover card, and conversation pane"
+                />
+                <span class="render-caption">Rendered in Blender Cycles headless — matching Messenger's #0866FF &amp; graphite surfaces</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. Before & After Screenshots -->
+          <section id="screenshots" class="doc-section" data-tab-group>
+            <div class="section-head">
+              <h2>Before &amp; After</h2>
+              <p class="section-sub">Click any screenshot to inspect full size. All previews use placeholder demo data.</p>
+            </div>
+
+            <div class="tabs" role="tablist" aria-label="Screenshot views">
+              <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="compare">Without vs. With Extension</button>
+              <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="collapsed">Collapsed Dock + Hover</button>
+              <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="privacy">Privacy Mode</button>
+              <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="settings">Settings Page</button>
+            </div>
+
+            <div class="shot-panel active" data-panel="compare">
+              <div class="compare-grid">
+                <figure class="shot-figure">
+                  <img src="assets/before-messenger.png" alt="Messenger web layout without extension" loading="lazy" />
+                  <figcaption><strong>Without extension</strong><span>Default Messenger sidebar</span></figcaption>
+                </figure>
+                <figure class="shot-figure">
+                  <img src="assets/after-folders.png" alt="Messenger web layout with Messenger Extension header buttons and folder bar" loading="lazy" />
+                  <figcaption><strong>With extension</strong><span>Header toggles + folder tabs</span></figcaption>
+                </figure>
+              </div>
+            </div>
+
+            <div class="shot-panel" data-panel="collapsed">
+              <figure class="shot-figure">
+                <img src="assets/after-collapsed.png" alt="Messenger with collapsed chat dock and live hover preview card" loading="lazy" />
+                <figcaption><strong>Collapsed dock + hover card</strong><span>Adjustable 72–120 px dock with circular folder pills and full last-message preview</span></figcaption>
+              </figure>
+            </div>
+
+            <div class="shot-panel" data-panel="privacy">
+              <figure class="shot-figure">
+                <img src="assets/after-privacy.png" alt="Messenger with privacy mode enabled showing frosted glass initials and blurred names and previews" loading="lazy" />
+                <figcaption><strong>Privacy mode</strong><span>Frosted glass initials over photos + blurred chat names and message previews until hovered</span></figcaption>
+              </figure>
+            </div>
+
+            <div class="shot-panel" data-panel="settings">
+              <figure class="shot-figure narrow">
+                <img src="assets/settings.png" alt="Messenger Extension settings page showing chat list, privacy, folders, backup, keyboard shortcuts, and About section" loading="lazy" />
+                <figcaption><strong>Settings page</strong><span>Opens from the extension toolbar icon — no popup</span></figcaption>
+              </figure>
+            </div>
+          </section>
+
+          <!-- 3. Features + Live Initials Demo -->
+          <section id="features" class="doc-section">
+            <div class="section-head">
+              <h2>Features</h2>
+              <p class="section-sub">Built to sit inside Messenger's own layout without looking bolted on.</p>
+            </div>
+
+            <div class="grid-2">
+              <article class="card">
+                <h3>Controls in the Chats header</h3>
+                <p>
+                  There is no toolbar popup. Two buttons join Messenger's own in the <em>Chats</em> header, 12 px apart: the eye toggles privacy mode (lighting up while active) and the panel icon collapses the chat list. Because they are cloned from Messenger's own header button, they inherit its exact size, hover states, and light/dark theme automatically.
+                </p>
+              </article>
+
+              <article class="card">
+                <h3>Collapsible chat dock (72–120 px)</h3>
+                <p>
+                  One click or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> folds the sidebar into a compact column of chat photos, giving the conversation pane maximum width. Unread chats keep Messenger's blue dot, and the header controls stack cleanly at the top of the dock.
+                </p>
+              </article>
+
+              <article class="card">
+                <h3>Last message on hover</h3>
+                <p>
+                  Rest the pointer on any chat row for 450 ms and a floating card displays its full name, timestamp, and unclipped last-message preview. Once visible, gliding to another chat swaps the card immediately. Text is read from the row Messenger already rendered — nothing is fetched.
+                </p>
+              </article>
+
+              <article class="card">
+                <h3>Local chat folders &amp; JSON backup</h3>
+                <p>
+                  Create color-coded folders (<em>Work</em>, <em>Study</em>, <em>Friends</em>) with live unread counts. Right-click any chat to file it (or drag it onto a folder tab); <kbd>Shift</kbd>+right-click still opens the browser context menu. A chat can belong to multiple folders, deleting a folder never affects chats, and folders export/import as JSON.
+                </p>
+              </article>
+            </div>
+
+            <!-- Interactive Privacy Mode Demo -->
+            <div class="card">
+              <h3>Interactive privacy mode preview</h3>
+              <p>
+                Replaces every chat photo with the chat's initials in Messenger's own font, plus optional hover-to-reveal blur on names and previews. Try the four built-in styles below:
+              </p>
+
+              <div class="initials-demo">
+                <div>
+                  <div class="swatch-row">
+                    <button class="swatch-btn active" type="button" data-initials-style="glass">
+                      <span class="demo-avatar style-glass"><span>AM</span></span>
+                      Glass
+                    </button>
+                    <button class="swatch-btn" type="button" data-initials-style="grey">
+                      <span class="demo-avatar style-grey">AM</span>
+                      Grey
+                    </button>
+                    <button class="swatch-btn" type="button" data-initials-style="blue">
+                      <span class="demo-avatar style-blue">AM</span>
+                      Blue
+                    </button>
+                    <button class="swatch-btn" type="button" data-initials-style="custom">
+                      <span class="demo-avatar" style="background:#2e9e58;">AM</span>
+                      Custom
+                    </button>
+                  </div>
+
+                  <div class="toggle-inline">
+                    <label>
+                      Custom color:
+                      <input id="customColorPicker" type="color" value="#2e9e58" aria-label="Custom initials color" />
+                    </label>
+                    <label>
+                      <input id="demoBlurName" type="checkbox" checked />
+                      Blur chat names
+                    </label>
+                    <label>
+                      <input id="demoBlurMsg" type="checkbox" checked />
+                      Blur message previews
+                    </label>
+                  </div>
+                </div>
+
+                <div>
+                  <div id="demoRow" class="preview-chat-row blur-name blur-msg" title="Hover to reveal blurred text">
+                    <div id="demoAvatar" class="demo-avatar style-glass"><span>AM</span></div>
+                    <div class="preview-chat-meta">
+                      <div class="preview-chat-name">Alex Morgan</div>
+                      <div class="preview-chat-msg">Are we still syncing at 3 PM for the sprint review? · 14m</div>
+                    </div>
+                  </div>
+                  <p style="margin-top:8px;font-size:12px;">
+                    Hover over the row above to preview hover-to-reveal. In <strong>Custom</strong> mode, initials automatically switch between black and white for contrast.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 4. Installation -->
+          <section id="install" class="doc-section" data-tab-group>
+            <div class="section-head">
+              <h2>Installation</h2>
+              <p class="section-sub">
+                Download signed-checksum release zips from
+                <a href="https://github.com/VoxDroid/Messenger-Extension/releases/latest" target="_blank" rel="noopener">v0.1.2</a>
+                or try the newest commit from
+                <a href="https://github.com/VoxDroid/Messenger-Extension/releases/tag/unreleased" target="_blank" rel="noopener">Unreleased</a>.
+              </p>
+            </div>
+
+            <div class="tabs" role="tablist" aria-label="Browser installation guides">
+              <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="chrome">Chrome &amp; Chromium</button>
+              <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="edge">Microsoft Edge</button>
+              <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="firefox">Firefox</button>
+              <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="source">Build from Source</button>
+            </div>
+
+            <div class="shot-panel active card" data-panel="chrome">
+              <h3>Chrome, Brave, Opera, Vivaldi, Arc (Chromium 130+)</h3>
+              <ol class="clean-list">
+                <li>Download <code>messenger-extension-0.1.2-chrome.zip</code> from the <a href="https://github.com/VoxDroid/Messenger-Extension/releases/latest" target="_blank" rel="noopener">latest release</a> and unzip it into a folder.</li>
+                <li>Open <code>chrome://extensions</code> and enable <strong>Developer mode</strong> (top right).</li>
+                <li>Click <strong>Load unpacked</strong> and select the unzipped folder (or <code>.output/chrome-mv3</code> if built from source).</li>
+                <li>Open or reload <a href="https://www.messenger.com" target="_blank" rel="noopener">messenger.com</a>.</li>
+              </ol>
+            </div>
+
+            <div class="shot-panel card" data-panel="edge">
+              <h3>Microsoft Edge (130+)</h3>
+              <ol class="clean-list">
+                <li>Download <code>messenger-extension-0.1.2-edge.zip</code> from the <a href="https://github.com/VoxDroid/Messenger-Extension/releases/latest" target="_blank" rel="noopener">latest release</a> and unzip it.</li>
+                <li>Open <code>edge://extensions</code> and turn on <strong>Developer mode</strong> in the left sidebar.</li>
+                <li>Click <strong>Load unpacked</strong> and pick the unzipped folder (or <code>.output/edge-mv3</code>).</li>
+                <li>Open or reload <a href="https://www.messenger.com" target="_blank" rel="noopener">messenger.com</a>.</li>
+              </ol>
+            </div>
+
+            <div class="shot-panel card" data-panel="firefox">
+              <h3>Firefox (129+)</h3>
+              <ol class="clean-list">
+                <li>Download <code>messenger-extension-0.1.2-firefox.zip</code> from the <a href="https://github.com/VoxDroid/Messenger-Extension/releases/latest" target="_blank" rel="noopener">latest release</a> (Firefox accepts the zip directly, or <code>.output/firefox-mv2/manifest.json</code> from source).</li>
+                <li>Open <code>about:debugging#/runtime/this-firefox</code>.</li>
+                <li>Click <strong>Load Temporary Add-on…</strong> and select the zip file (or <code>manifest.json</code>).</li>
+                <li>Note: Temporary add-ons unload when Firefox closes. For permanent installation, sign the zip alongside <code>messenger-extension-0.1.2-sources.zip</code> via <a href="https://addons.mozilla.org/developers/" target="_blank" rel="noopener">addons.mozilla.org</a>.</li>
+              </ol>
+            </div>
+
+            <div class="shot-panel card" data-panel="source">
+              <h3>Build from Source (Node.js 22.12+ &amp; pnpm 10+)</h3>
+              <div class="code-block">
+                <button class="copy-btn" type="button" data-copy>Copy</button>
+                <pre>git clone https://github.com/VoxDroid/Messenger-Extension.git
+cd Messenger-Extension
+pnpm install
+pnpm build:all   # outputs .output/chrome-mv3, edge-mv3, firefox-mv2
+pnpm zip:all     # produces store-ready zips + sources zip in .output/</pre>
+              </div>
+            </div>
+          </section>
+
+          <!-- 5. How It Works & Architecture -->
+          <section id="how-it-works" class="doc-section">
+            <div class="section-head">
+              <h2>How It Works &amp; Architecture</h2>
+              <p class="section-sub">Zero generated class names. Zero servers. Runs purely on messenger.com DOM landmarks.</p>
+            </div>
+
+            <div class="card split-media">
+              <div>
+                <h3>Four-layer architecture</h3>
+                <ul class="clean-list">
+                  <li><strong>1. Messenger DOM (Base)</strong> — Virtualized chat rows and conversation pane rendered by Messenger's React app.</li>
+                  <li><strong>2. Semantic Scanner (<code>dom.ts</code>)</strong> — Discovers landmarks by ARIA roles, links, and nesting; stamps idempotent <code>data-mce-*</code> attributes and syncs <code>storage.local</code>.</li>
+                  <li><strong>3. Svelte 5 Shadow Root UI</strong> — Mounts <code>FolderBar</code>, <code>FolderList</code>, and <code>HoverCard</code> via WXT's <code>createShadowRootUi</code> with <code>inheritStyles: true</code>, inheriting Messenger's CSS custom properties across light and dark mode.</li>
+                  <li><strong>4. Top-Layer Popovers &amp; Compositor Motion</strong> — Uses the native Popover API (<code>popover="manual"</code>) so menus escape <code>overflow: hidden</code>, paired with View Transitions API and spring <code>linear()</code> curves.</li>
+                </ul>
+              </div>
+              <div class="media-box">
+                <img
+                  src="assets/architecture-layers-3d.png"
+                  alt="Exploded 4-layer 3D Blender architecture diagram showing Messenger DOM, semantic scanner, Svelte 5 Shadow Root UI, and Popover API top layer"
+                  loading="lazy"
+                />
+                <span class="render-caption">Exploded 4-layer stack rendered in Blender Cycles</span>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="card">
+                <h3>Handling Messenger's virtualized list</h3>
+                <p>
+                  Messenger only mounts rows near the current scroll position (<code>div[data-virtualized="false"]</code>) and replaces offscreen rows with empty 72 px placeholders. Simply hiding non-matching rows would leave folders half empty.
+                </p>
+                <p>
+                  Instead, opening a folder mounts <code>FolderList.svelte</code> directly over Messenger's list host using Messenger's exact 72 px / 56 px avatar metrics. Messenger's underlying list stays laid out underneath (<code>visibility: hidden; opacity: 0</code>) so its virtualizer keeps updating live previews in <code>ui.seen</code>, while <code>mergeOrder()</code> splices recency order as new messages arrive. Clicking a chat triggers Messenger's own link or navigates in place via <code>history.pushState</code> + <code>popstate</code>.
+                </p>
+              </div>
+
+              <div class="card">
+                <h3>Idempotent MutationObserver &amp; Spring Motion</h3>
+                <p>
+                  Because Messenger re-renders constantly, <code>index.ts</code> scopes a <code>MutationObserver</code> to the chat-list landmark and throttles <code>apply()</code> to one animation frame. Every DOM write checks whether the target value is already set — a second scan mutates nothing, so the observer settles immediately.
+                </p>
+                <p>
+                  Collapse/expand morphs use <code>document.startViewTransition()</code> with <code>view-transition-class</code>, naming only visible avatars inside the scroll viewport so scrolled avatars never float over the header. Header buttons fold/unfold using the Web Animations API, and <code>prefers-reduced-motion: reduce</code> disables movement automatically.
+                </p>
+              </div>
+            </div>
+
+            <h3>Semantic DOM discovery (no atomic class names)</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Target</th>
+                    <th>How <code>dom.ts</code> locates it</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td>Chat list</td><td>The <code>[role="navigation"]</code> containing <code>[role="row"] a[href*="/t/"]</code></td></tr>
+                  <tr><td>Chat row</td><td>Each <code>[role="row"]</code> with a chat link; thread ID parsed from <code>/t/&lt;id&gt;/</code> or <code>/e2ee/t/&lt;id&gt;/</code></td></tr>
+                  <tr><td>List host</td><td>Outermost wrapper of <code>[role="grid"]</code> that holds no heading or search box</td></tr>
+                  <tr><td>Photo</td><td>First <code>[data-visualcompletion="ignore-dynamic"]</code> inside the row link</td></tr>
+                  <tr><td>Name</td><td>First <code>span[dir="auto"]</code> (or <code>aria-hidden</code> copy for group chats with emoji <code>&lt;img alt&gt;</code> restored)</td></tr>
+                  <tr><td>Preview &amp; time</td><td>Last line of text block: first <code>span[dir="auto"]</code> for full last message, <code>abbr[aria-label]</code> for timestamp</td></tr>
+                  <tr><td>Unread dot</td><td>Side column's <code>aria-hidden</code> <code>[role="button"]</code></td></tr>
+                  <tr><td>Header buttons</td><td>Last icon <code>[role="button"]</code> in the Chats header — deep-cloned without React handlers</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="grid-2">
+              <div class="card">
+                <h3>Source layout</h3>
+                <div class="code-block">
+                  <pre>src/
+├─ entrypoints/
+│  ├─ background.ts        shortcuts + toolbar icon -> options
+│  ├─ options/             App.svelte, app.css (Messenger theme)
+│  └─ content/
+│     ├─ index.ts          observer, view transitions, mount
+│     ├─ dom.ts            semantic scanner &amp; data-mce-* tags
+│     ├─ page.css          attribute-scoped overrides
+│     ├─ FolderBar.svelte  folder tabs &amp; Popover API menus
+│     ├─ FolderList.svelte virtualized-safe folder overlay
+│     └─ HoverCard.svelte  450 ms last-message preview card
+├─ components/Switch.svelte
+└─ lib/                    text, folders, order, motion, storage</pre>
+                </div>
+              </div>
+
+              <div class="card">
+                <h3>Local storage schema (<code>storage.local</code>)</h3>
+                <p>Uses <code>storage.local</code> (not <code>storage.sync</code>) so large folder lists never hit sync's 8 KB per-item quota:</p>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr><th>Key</th><th>Contents</th></tr>
+                    </thead>
+                    <tbody>
+                      <tr><td><code>settings</code></td><td><code>collapsed</code>, <code>privacy</code>, <code>initialsStyle</code>, <code>initialsColor</code>, <code>blurNames</code>, <code>blurPreviews</code>, <code>showFolders</code>, <code>hoverPreview</code>, <code>dockWidth</code></td></tr>
+                      <tr><td><code>folders</code></td><td><code>{ id, name, color, threadIds[] }[]</code></td></tr>
+                      <tr><td><code>activeFolder</code></td><td>Open folder ID or <code>null</code></td></tr>
+                      <tr><td><code>threadNames</code></td><td>Last-seen names for folder members</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 6. Privacy & Security -->
+          <section id="privacy" class="doc-section">
+            <div class="section-head">
+              <h2>Privacy &amp; Security</h2>
+              <p class="section-sub">Collects nothing. Sends nothing. Verified with <code>connect-src 'none'</code>.</p>
+            </div>
+
+            <div class="card split-media">
+              <div>
+                <h3>Strict local-only boundary</h3>
+                <ul class="clean-list">
+                  <li><strong>What it reads:</strong> Only the visible sidebar chat list, search input state, and active conversation URL on <code>https://www.messenger.com/*</code>. Never opens threads or reads message history.</li>
+                  <li><strong>What it keeps in memory:</strong> Visible row metadata (last message, time, avatar URL) stays strictly in tab memory for open folders and hover cards — never written to storage and cleared on reload.</li>
+                  <li><strong>What it stores:</strong> Settings, folder definitions, active folder ID, and saved names of folder members in <code>storage.local</code> on your device only. Uninstalling removes everything.</li>
+                  <li><strong>What it sends:</strong> Zero extension-initiated network requests, zero analytics, zero remote code, and strict CSP (<code>connect-src 'none'</code>) on extension pages.</li>
+                </ul>
+              </div>
+              <div class="media-box">
+                <img
+                  src="assets/privacy-shield-3d.png"
+                  alt="3D Blender render of a frosted-glass privacy lens shielding chat avatars with a blue security badge"
+                  loading="lazy"
+                />
+                <span class="render-caption">Frosted-glass privacy shield rendered in Blender Cycles</span>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Manifest permission / host</th><th>Purpose</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>storage</code></td><td>Persist extension settings and local chat folders on this device</td></tr>
+                  <tr><td><code>https://www.messenger.com/*</code></td><td>Inject the content script strictly on Messenger's web app (not facebook.com)</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- 7. Technology Stack -->
+          <section id="technology" class="doc-section">
+            <div class="section-head">
+              <h2>Technology Stack</h2>
+              <p class="section-sub">Modern, zero-bloat web extension toolchain targeting MV3 and MV2 from one codebase.</p>
+            </div>
+
+            <div class="grid-3">
+              <article class="card">
+                <h3>WXT 0.21 + Vite 8</h3>
+                <p>Builds Chrome MV3, Edge MV3, and Firefox MV2 bundles plus Mozilla source archives from one TypeScript codebase with Shadow Root UI helpers.</p>
+              </article>
+              <article class="card">
+                <h3>Svelte 5 + TypeScript</h3>
+                <p>Compiled rune-driven components (<code>FolderBar</code>, <code>FolderList</code>, <code>HoverCard</code>, Settings) with zero runtime framework overhead and strict <code>svelte-check</code>.</p>
+              </article>
+              <article class="card">
+                <h3>Vitest + happy-dom</h3>
+                <p>91 automated unit, DOM, component, options, and background tests enforcing <strong>100% line coverage</strong> across <code>src/</code> on every pull request.</p>
+              </article>
+              <article class="card">
+                <h3>CSS View Transitions + Popover API</h3>
+                <p>Native compositor morphing, CSS <code>linear()</code> spring curves, <code>@starting-style</code> discrete transitions, and top-layer menus without z-index hacks.</p>
+              </article>
+              <article class="card">
+                <h3>Blender Headless (Cycles)</h3>
+                <p>Icons and 3D documentation renders are generated procedurally via Python in headless Blender Cycles (<code>scripts/blender/icon.py</code>) — no binary <code>.blend</code> drift.</p>
+              </article>
+              <article class="card">
+                <h3>GitHub Actions + SLSA</h3>
+                <p>Automated CI checks, zip manifest verification (<code>pnpm verify:zips</code>), SHA-256 checksums, and SLSA build provenance attestations on every release.</p>
+              </article>
+            </div>
+          </section>
+
+          <!-- 8. Development -->
+          <section id="development" class="doc-section">
+            <div class="section-head">
+              <h2>Development &amp; Releases</h2>
+              <p class="section-sub">Requires Node.js 22.12+ and pnpm 10+.</p>
+            </div>
+
+            <div class="card">
+              <h3>Common commands</h3>
+              <div class="code-block">
+                <button class="copy-btn" type="button" data-copy>Copy</button>
+                <pre>pnpm install        # install deps &amp; generate WXT types
+pnpm dev            # Chrome with hot reload (dev:firefox, dev:edge)
+pnpm test           # run Vitest unit and DOM test suite
+pnpm test:coverage  # enforce V8 coverage thresholds (100% lines)
+pnpm check          # svelte-check across Svelte &amp; TypeScript
+pnpm build:all      # build Chrome, Edge, and Firefox into .output/
+pnpm zip:all        # create release zips + Firefox sources zip
+pnpm verify:zips    # verify archive manifests and constraints
+pnpm icons          # re-render extension icons via headless Blender</pre>
+              </div>
+            </div>
+          </section>
+
+          <!-- 9. Shortcuts & Known Limits -->
+          <section id="shortcuts" class="doc-section">
+            <div class="section-head">
+              <h2>Keyboard Shortcuts &amp; Known Limits</h2>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Shortcut</th><th>Action</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> on macOS)</td>
+                    <td>Collapse or expand the chat list</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> on macOS)</td>
+                    <td>Turn privacy mode on or off</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="card">
+              <h3>Known limits</h3>
+              <ul class="clean-list">
+                <li>A folder chat Messenger has not drawn since the page opened shows its saved name without a preview until scrolled past once or updated by a new message.</li>
+                <li>Smooth collapse morphing requires View Transitions API with <code>view-transition-class</code> (Chrome/Edge 125+, Firefox 144+); older browsers switch cleanly without animation.</li>
+                <li>The hover card displays the text Messenger places in the row; extremely long messages may already be truncated by Messenger.</li>
+                <li>Supports <code>messenger.com</code> only, not the Messages view embedded on <code>facebook.com</code>.</li>
+              </ul>
+            </div>
+          </section>
+
+          <!-- Footer -->
+          <footer class="site-footer">
+            <div>
+              <strong>Messenger Extension</strong> by
+              <a href="https://github.com/VoxDroid" target="_blank" rel="noopener">VoxDroid</a> · MIT License.
+              Independent project, not affiliated with Meta Platforms, Inc.
+            </div>
+            <div class="footer-links">
+              <a href="https://github.com/VoxDroid/Messenger-Extension" target="_blank" rel="noopener">GitHub</a>
+              <a href="https://github.com/VoxDroid/Messenger-Extension/releases" target="_blank" rel="noopener">Releases</a>
+              <a href="https://github.com/VoxDroid/Messenger-Extension/issues" target="_blank" rel="noopener">Issues</a>
+              <a href="https://opencollective.com/voxdroid" target="_blank" rel="noopener">Open Collective</a>
+              <a href="https://ko-fi.com/izeno" target="_blank" rel="noopener">Ko-fi</a>
+              <a href="https://buymeacoffee.com/izeno" target="_blank" rel="noopener">Buy Me a Coffee</a>
+            </div>
+          </footer>
+        </main>
+      </div>
+    </div>
+
+    <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Full-size screenshot preview">
+      <img id="lightboxImg" src="" alt="" />
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>
