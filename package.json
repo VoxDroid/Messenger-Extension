@@ -37,7 +37,7 @@
     "@vitest/coverage-v8": "5.1.2",
     "@wxt-dev/module-svelte": "^2.0.4",
     "happy-dom": "^21.0.4",
-    "svelte": "^5.53.7",
+    "svelte": "^5.63.0",
     "svelte-check": "^4.4.4",
     "typescript": "^5.9.3",
     "vite": "^8.1.5",
